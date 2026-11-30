@@ -56,6 +56,12 @@ haqiqatan ishlaydi (PROGRESS.md, 3-bosqich).
     chegara). indigo faqat holat/toifa rangi sifatida qolgan (oshxonada "Yangi",
     "Plastik" to'lov, ofitsiant roli...) - amber bilan adashmasin.
     Shrift: Geist (public/fonts, oflayn ishlaydi). Mijoz QR-menyusi doim to'q.
+    Yorug' rejim (Dribbble uslubi): index.css da :root:not(.dark) gray-* ga oz iliq tus beradi -
+    komponentda alohida "yorug'" rang yozmang, oddiy bg-white / bg-gray-100 / shadow-xs yetarli.
+    Chap menyu (admin va kassir): src/components/AppSidebar.jsx. Ekran bo'limlarini menyuga qo'shish:
+    <SidebarSection><SidebarSubItem icon label short badge active onClick/></SidebarSection> (portal,
+    tab holati komponentda qoladi). useSidebar() null bo'lsa - menyu yo'q, tugmalarni ekranda ko'rsating.
+    Telefon (<768) - ☰ oyna, planshet (md) - ixcham ustun, kompyuter (xl) - to'liq menyu.
 12b. TypeScript (bosqichma-bosqich): yangi util/modul .ts da yoziladi (strict).
     Kichik .js util'ni o'zgartirayotganda .ts ga ko'chiring (git mv). Komponentlar
     (.jsx) hozircha JS. Tekshiruv: npm run typecheck (npm run build ham tekshiradi).
@@ -136,6 +142,7 @@ Avtorizatsiya va umumiy:
   AdminRightsModal            Admin huquqlari ro'yxati (Telegram uslubi) va AdminRightsEditor (xodim formasida ham)
   PinRulesPanel               Boshqaruv -> "🔐 PIN himoyasi" (soha "n/m" bilan ochiladi, har amalga tugma)
   ToggleSwitch                Telegram uslubidagi tugma (✓ yashil / ✕ qizil / 🔒)
+  AppSidebar                  Admin va kassa uchun chap menyu (SidebarLayout, SidebarSection, SidebarSubItem)
   tests/access.test.js        Ega, huquqlar, PIN qoidalari tekshiruvi (npm run test:access)
   TwoFactorCodeModal          PIN'dan keyin Authenticator kodi yoki zaxira kod (ikkinchi bosqich)
   TwoFactorSetupModal         Ikki bosqichli kirishni yoqish: QR, tasdiq, 10 ta zaxira kod

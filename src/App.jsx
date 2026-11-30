@@ -24,6 +24,7 @@ import ServerSessionHint from './components/ServerSessionHint';
 import QrRequestsPanel from './components/QrRequestsPanel';
 import WaiterCallsPanel from './components/WaiterCallsPanel';
 import KitchenNoticesPanel from './components/KitchenNoticesPanel';
+import SidebarLayout, { SidebarMenuButton } from './components/AppSidebar';
 import { callRpc } from './sync/engine';
 import { ensureServerLogin, onDeferredServerLogin, serverLogout } from './sync/staffAuth';
 import { notify } from './utils/notify';
@@ -677,58 +678,70 @@ export default function App() {
     o => o && isDeliveryOrder(o) && !CLOSED_ORDER_STATUSES.includes(o.status) &&
       !o.delivery?.courier && (o.delivery?.status || DELIVERY_STATUS.WAITING) === DELIVERY_STATUS.WAITING
   ).length;
+  const roleLabel = isOwner
+    ? `👑 ${String(currentUser.title || '').trim() || 'Ega'}`
+    : `${getRoleMeta(currentUser.role).icon} ${getUserTitle(currentUser)}`;
+
+  // Chap menyu (admin va kassa, src/components/AppSidebar.jsx). Admin uchun ekranlar: faqat Ega ochib
+  // bergan bo'limlar (src/utils/adminRights.ts). Ochiq ekranning ichki bo'limlari menyuga o'zi qo'shiladi
+  const sidebarItems = isAdmin
+    ? [
+      { id: 'admin', icon: '⚙️', label: 'Boshqaruv' },
+      { id: 'stats', icon: '📊', label: 'Statistika' },
+      { id: 'warehouse', icon: '📦', label: 'Ombor' },
+      { id: 'waiter', icon: '📝', label: 'Ofitsiant', badge: waiterCalls.length, badgeTone: 'alert' },
+      { id: 'cashier', icon: '💰', label: 'Kassa' },
+      { id: 'kitchen', icon: '👨‍🍳', label: 'Oshxona' },
+      { id: 'courier', icon: '🛵', label: 'Kuryer', badge: unassignedDeliveries, badgeTone: 'alert' }
+    ].filter(tab => canOpenAdminView(sessionUser, ownerId, tab.id))
+    : currentUser.role === 'cashier'
+      ? [{ id: 'cashier', icon: '💰', label: 'Kassa' }]
+      : [];
+  const sidebarNav = sidebarItems.length > 0
+    ? {
+      items: sidebarItems,
+      activeId: currentActiveView,
+      onSelect: (id) => { if (isAdmin) setAdminActiveView(id); },
+      title: cafeName,
+      subtitle: isAdmin ? 'Boshqaruv paneli' : 'Kassa terminali',
+      user: { name: currentUser.name, role: roleLabel }
+    }
+    : null;
+  const activeScreen = sidebarItems.find(item => item.id === currentActiveView) || null;
 
   return (
     <div className={`min-h-screen transition-colors duration-300 ${
       isDarkMode ? 'dark bg-gray-900 text-white' : 'bg-gray-100 text-gray-900'
     }`}>
-      
+      <SidebarLayout nav={sidebarNav}>
+
       {/* --- GLOBAL TOP NAVBAR --- */}
-      <header className="bg-white/85 dark:bg-gray-900/80 backdrop-blur-md border-b border-gray-200 dark:border-gray-700/70 px-4 md:px-6 py-3 flex flex-wrap justify-between items-center gap-3 sticky top-0 z-40">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white flex items-center justify-center text-xl font-black shadow-lg shadow-brand-900/40">
+      <header className="bg-white/80 dark:bg-gray-900/80 backdrop-blur-md border-b border-gray-200/70 dark:border-gray-700/70 px-3 sm:px-4 md:px-6 py-3 flex flex-wrap justify-between items-center gap-3 sticky top-0 z-40">
+        <div className="flex items-center gap-3 min-w-0">
+          {/* Telefonda chap menyuni ochish (admin va kassa) */}
+          <SidebarMenuButton />
+          <div className={`w-11 h-11 shrink-0 rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white flex items-center justify-center text-xl font-black shadow-lg shadow-brand-600/30 ${
+            sidebarNav ? 'md:hidden' : ''
+          }`}>
             🍽️
           </div>
-          <div>
-            <h1 className="font-bold tracking-tight text-lg sm:text-xl text-gray-900 dark:text-white leading-tight">
-              {cafeName}
+          <div className="min-w-0">
+            {/* Chap menyu bor bo'lsa, planshet va kompyuterda kafe nomi menyuda: sarlavhada ochiq ekran nomi */}
+            <h1 className="font-bold tracking-tight text-lg sm:text-xl text-gray-900 dark:text-white leading-tight truncate">
+              {activeScreen ? (
+                <>
+                  <span className="md:hidden">{cafeName}</span>
+                  <span className="hidden md:inline">{activeScreen.label}</span>
+                </>
+              ) : cafeName}
             </h1>
-            <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+            <p className="text-xs font-medium text-gray-500 dark:text-gray-400 truncate">
               {currentUser.name} • <span className="uppercase font-bold tracking-wide text-brand-600 dark:text-brand-500">
-                {isOwner
-                  ? `👑 ${String(currentUser.title || '').trim() || 'Ega'}`
-                  : `${getRoleMeta(currentUser.role).icon} ${getUserTitle(currentUser)}`}
+                {roleLabel}
               </span>
             </p>
           </div>
         </div>
-
-        {/* Admin uchun ekranlar: faqat Ega ochib bergan bo'limlar (src/utils/adminRights.ts) */}
-        {isAdmin && (
-          <nav className="flex items-center gap-1 bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700/70 p-1 rounded-full overflow-x-auto hide-scrollbar">
-            {[
-              { id: 'admin', label: '⚙️ Boshqaruv' },
-              { id: 'stats', label: '📊 Statistika' },
-              { id: 'warehouse', label: '📦 Ombor' },
-              { id: 'waiter', label: `📝 Ofitsiant ${waiterCalls.length > 0 ? `(${waiterCalls.length})` : ''}` },
-              { id: 'cashier', label: '💰 Kassa' },
-              { id: 'kitchen', label: '👨‍🍳 Oshxona' },
-              { id: 'courier', label: `🛵 Kuryer ${unassignedDeliveries > 0 ? `(${unassignedDeliveries})` : ''}` }
-            ].filter(tab => canOpenAdminView(sessionUser, ownerId, tab.id)).map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => setAdminActiveView(tab.id)}
-                className={`px-4 py-2 rounded-full font-semibold text-xs whitespace-nowrap transition-all duration-300 active:scale-95 ${
-                  adminActiveView === tab.id
-                    ? 'bg-brand-600 text-white shadow-lg shadow-brand-900/40'
-                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-white dark:hover:bg-gray-700'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </nav>
-        )}
 
         {/* O'ng taraf: Avto-Qulf sozlamasi (Telefon/Kompyuter uslubida), Tungi rejim va Chiqish */}
         <div className="flex items-center gap-2">
@@ -746,7 +759,7 @@ export default function App() {
 
           <button
             onClick={() => setIsDarkMode(!isDarkMode)}
-            className="w-10 h-10 rounded-full bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-brand-500 flex items-center justify-center text-lg transition active:scale-90"
+            className="w-10 h-10 rounded-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-brand-500 flex items-center justify-center text-lg transition active:scale-90"
             title="Tungi / Kunduzgi rejim"
           >
             {isDarkMode ? '☀️' : '🌙'}
@@ -951,6 +964,7 @@ export default function App() {
         )}
 
       </main>
+      </SidebarLayout>
 
       {/* --- GLOBAL MODALLAR --- */}
       {overrideRequest && (

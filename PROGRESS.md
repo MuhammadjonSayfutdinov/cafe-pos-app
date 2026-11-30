@@ -1,6 +1,6 @@
 # PROGRESS — cafe-pos-app
 
-Oxirgi yangilanish: 2026-11-28
+Oxirgi yangilanish: 2026-11-30
 Joriy bosqich: **pilot**. 3-bosqich (Supabase) va 4-bosqichning asosiy funksiyalari `tortinchi-bosqich` branch'ida. Sozlash: `SUPABASE.md`.
 
 > Bu fayl Claude uchun yozilgan. Barcha kodni faqat Claude yozadi (Gemini ishlatilmaydi).
@@ -42,6 +42,17 @@ Ixtiyoriy tekshiruv: commit havolasini `.diff` bilan yuborsa, Claude faqat o'zga
 `https://github.com/MuhammadjonSayfutdinov/cafe-pos-app/commit/<hash>.diff`
 
 ## Joriy vazifa
+
+**Yorug' rejim va chap menyu (6-bosqich, 1-qadam, 2026-11-30):** bajarildi (kod `master` da). Faqat ko'rinish,
+mantiq o'zgarmadi. Admin va kassir uchun chap menyu (`src/components/AppSidebar.jsx`): kompyuterda (1280 px+) to'liq,
+planshetda ixcham ustun (belgi + qisqa nom), telefonda sarlavhadagi ☰ tugmasi bilan ochiladi. Ochiq ekranning
+bo'limlari menyuda shu ekran ostida: Boshqaruv (Taomlar, Kategoriyalar, Xodimlar, Tarix, PIN, Sozlamalar, Ega va PIN
+holati), Kassa (Ochiq cheklar, Qarzlar, Mijozlar va bonus, Xarajat qo'shish, Smena chiqimlari). Yorug' rejim:
+iliq oq-krem fon, oq kartalar, yumshoq soya (`src/index.css`, tungi rejim o'zgarmadi). Ofitsiant, oshxona, ombor,
+kuryer ekranlari avvalgidek (chap menyusiz). Telefon (360/390 px), planshet (768/820/1024/1180 px) va kompyuterda
+(1280/1440 px) yorug' va tungi rejimda tekshirildi. **Foydalanuvchi qilishi kerak:** hech narsa (yangi versiya
+qurilmalarga o'zi keladi). Navbatdagi ish: foydalanuvchi tanlaydi (1-qadamning qolgani: buyurtma turi bitta joyda,
+qoralamalar, promo-kod; yoki 2-qadamning qolgani).
 
 **Server xavfsizligi (6-bosqich, 2-qadam, foydalanuvchi tanlovi "B", 2026-11-28):** bajarildi (kod `master` da).
 Yangi fayl `supabase/security.sql`: ishonchli qurilmalar (yangi qurilma Ega/admin PIN'i yoki "📱 Qurilmalar"
@@ -117,6 +128,7 @@ Qator raqamlari 2026-10-26 holatiga ko'ra, kod o'zgargach siljiydi.
 | 3 Sana va qarz (B4, B7, B8) | `AdminDashboard.jsx` (~52), `WaiterMode.jsx` (~688), `CashierMode.jsx`: `handlePaymentSubmit` (766), `handlePayOffDebt` (983) |
 | 4 Xavfsizlik (B5, B6) | `LockScreen.jsx`, `ManagerOverrideModal.jsx`, `AdminSettingsTab.jsx`: `handleExportBackup` (254), `handleImportBackup` (284), `handleClearOrdersOnly` (318) |
 | 5 Dozakaz va bo'lish (B3, B9) | `App.jsx`: `handleOrderSubmit`, `handleUpdateStatus` (366), `handleSplitOrder`. `KitchenMode.jsx`, `WaiterTableGrid.jsx` |
+| Chap menyu va yorug' rejim (6-bosqich, 1-qadam) | `src/components/AppSidebar.jsx` (`SidebarLayout`, `SidebarSection`, `SidebarSubItem`, `SidebarMenuButton`, `useSidebar`), `App.jsx` (`sidebarItems`, sarlavha), `AdminPanel.jsx`, `CashierMode.jsx` (menyudagi bo'limlar), `src/index.css` (yorug' rejim ranglari) |
 | Ega va huquqlar (B34-B40) | Mantiq: `src/utils/adminRights.ts`, `src/utils/pinRules.ts` (tekshiruv: `npm run test:access`). `App.jsx` (`requireAdminOverride`, `requireOwnerConfirm`, `handleChangePinRules`, menyu va ekranlar), `AdminUsersTab.jsx`, `AdminRightsModal.jsx`, `PinRulesPanel.jsx`, `ManagerOverrideModal.jsx`. PIN qoidasi kalitlari: `WaiterMode`, `CashierMode`, `KitchenMode`, `WarehouseStockTab`, `WarehouseHistoryTab`, `AdminSettingsTab` |
 | Server xavfsizligi (6-bosqich, 2-qadam) | SQL: `supabase/security.sql` (sinov: `npm run test:sql`, `scripts/sql-test/`). Ilova: `src/sync/engine.js` (8-band: `deviceHello`, `applyDeviceState`, `purgeHidden`, `loadIncomplete`, `holdOps`/`retryHeld`), `src/sync/staffAuth.ts` (`verifyStaffPin`, `ensureServerLogin`, `serverLogout`, qurilmalar), `src/utils/verifierCache.ts`, `supabaseTransport.js` (`pushRecordsSecure`, `fetchSome`). Ekran: `DeviceApprovalScreen.jsx`, `AdminDevicesSection.jsx`, `ServerSessionHint.jsx`, `LockScreen.jsx`, `TwoFactorCodeModal.jsx` (`checkCode`), `ManagerOverrideModal.jsx`, `AutoLockControl.jsx`, `WaiterMode.jsx` (admin PIN), `AdminUsersTab.jsx`. Tekshiruv: `npm run test:security` |
 | 7 Oshxona oqimi (B19-B33) | Mantiq: `src/utils/kitchenFlow.ts` (tekshiruv: `npm run test:kitchen`). Ekran: `KitchenMode.jsx`, `KitchenRejectModal.jsx`, `KitchenNoticesPanel.jsx`. Ofitsiant: `WaiterMode.jsx` (`applyToCurrentOrder`, `handleSubmitOrder`, `handleMarkAsDelivered`, `handleConfirmSplit`), `WaiterCart.jsx`, `WaiterTableGrid.jsx`. Kassa: `CashierMode.jsx` (`handlePaymentSubmit`, `handleDeleteOrder`) |
@@ -293,7 +305,9 @@ Tartib: xavfsizlik yangi eshiklardan (mijoz ilovasi, kiosk) OLDIN.
    - [x] Taomga 5 tagacha rasm (fayl yoki planshet kamerasi), birinchisi asosiy, ◀ ▶ bilan tartib;
      ixtiyoriy qisqacha ma'lumot (200 belgi). Admin ro'yxati, ofitsiant menyusi, mijoz QR-menyusi
      (karta + galereya). `src/utils/menuImages.ts`, `DishImage.jsx`, `DishGallery.jsx`, `supabase/storage.sql`
-   - [ ] Yorug' rejimni Dribbble uslubida pardozlash, admin/kassa uchun chap menyu
+   - [x] Yorug' rejimni Dribbble uslubida pardozlash, admin/kassa uchun chap menyu (2026-11-30): `AppSidebar.jsx`
+     (kompyuter - to'liq, planshet - ixcham ustun, telefon - ☰ oyna), ekran bo'limlari menyuda (portal orqali,
+     tab holati komponentda qoladi), yorug' rejim ranglari `index.css` da
    - [ ] Buyurtma turi bitta joyda (zalda / olib ketish / yetkazish), qoralamalar ro'yxati, promo-kod/kupon
 2. Xavfsizlik poydevori
    - [x] Ishonchli qurilmalar (2026-11-28, `supabase/security.sql`): har bir ulangan brauzer sessiyasi alohida
@@ -387,6 +401,8 @@ Ochiq savollar: kiosk qurilmasi (Windows tavsiya), videolardan skrinshot.
 | PIN va sir serverda | Server push paytida xodim yozuvidan `pinHash`/`pin`/`twoFactor` ni `pos_staff_secrets` ga oladi va belgilar qo'yadi (`pinOn`, `pinLength`, `pinSetAt`, `pinSample`, `twoFactorOn`, `twoFactorAt`, `backupCodesLeft`), qurilmaga o'zgartirilgan yozuv `changed` bilan qaytadi. PIN faqat `pinSetAt` serverdagidan katta bo'lsa (yoki PIN yo'q bo'lsa) almashadi: keshdagi eski xesh PIN'ni qaytara olmaydi (`withPin` -> `nextPinSetAt`). 2FA ham `twoFactorAt` bilan (o'chirish: `twoFactor: null` + yangi vaqt). PIN bandligi - `pos_pin_available` (10 urinish / 10 daqiqa) | qabul qilindi |
 | Internetsiz kirish (PIN keshi) | Qurilma faqat o'zida serverda kirgan xodimning tekshiruv ma'lumotini saqlaydi (`cafe_pin_cache`, `pos_` emas - favqulodda nusxaga tushmaydi), dvigatel uni xodim yozuviga qo'shadi (yuborilmaydi), shuning uchun eski `checkPin/findUserByPin` o'zgarmadi. Kesh eskiradi: yozuvdagi `pinSetAt`/`twoFactorAt` farq qilsa yoki 30 kun shu qurilmada kirilmasa. Yangilanishdan oldingi qurilmada xeshlar bir marta keshga ko'chiriladi (`cafe_pin_cache_seeded`). Qurilmada tekshirilgan kirish orqa fonda serverga bildiriladi (`ensureServerLogin`); server "noto'g'ri" desa - xodim chiqariladi | qabul qilindi |
 | Ruxsat o'zgarganda qurilmadagi ma'lumot | Yashirin bo'lgan to'plam qurilmadan o'chadi (yuborilmagan/rad etilgan yozuvlar qoladi) va `incomplete` deb belgilanadi; ochilganda to'liq yuklanadi (`fetchSome`). Chiqishda `pos_staff_logout`. Bloklangan qurilma: barcha to'plamlar, Telegram/QR siri va PIN keshi o'chadi | qabul qilindi |
+| Chap menyu (admin, kassa) | `src/components/AppSidebar.jsx` (`SidebarLayout`): qaysi ekran ochiqligi avvalgidek `App.jsx` da (`adminActiveView`, huquqlar `canOpenAdminView`). Ekran o'z bo'limlarini menyuga `<SidebarSection>` + `<SidebarSubItem>` bilan qo'shadi (React portal, faol band ostiga): tab holati komponentning o'zida, mantiq ko'chirilmadi. `useSidebar()` null bo'lsa (menyu yo'q) komponent o'z tugmalarini hamma o'lchamda ko'rsatadi. O'lchamlar: telefon (<768) - ☰ oyna, planshet (768-1279) - 88 px ustun, kompyuter (1280+) - 256 px. Ofitsiant, oshxona, ombor, kuryer - menyusiz (bitta ekran) | qabul qilindi |
+| Yorug' rejim ranglari | Faqat `src/index.css`: `:root:not(.dark)` da `gray-*` ga juda oz iliq tus (yorqinligi o'zgarmadi - kontrast bir xil), `.dark` ichida asl zinc qiymatlari qaytadi. Karta soyasi `--shadow-xs` yumshoq va keng. Komponentlardagi `className` lar o'zgarmadi | qabul qilindi |
 | TypeScript | Bosqichma-bosqich: `allowJs`, faqat `.ts` fayllar strict tekshiriladi. Yangi util/modul `.ts` da. Komponentlar keyinroq (`@types/react` kerak bo'ladi) | qabul qilindi |
 | Autosync / GitDoc | O'chirilgan: ish jarayonida avtomatik commit va push qilib, `git am` ni buzdi | qabul qilindi |
 
@@ -427,6 +443,7 @@ Ochiq savollar: kiosk qurilmasi (Windows tavsiya), videolardan skrinshot.
 | 29 | Olib ketish: bir vaqtda bir nechta ochiq chek (7-bosqich, 3-qism, 6-qadam) | "7: olib ketish uchun bir nechta ochiq chek..." commiti | [x] |
 | 30 | Vitest: tekshiruvlar tests/ papkasida (7-bosqich, 3-qism, 7-qadam) | "7: Vitest..." commiti | [x] |
 | 31 | Server xavfsizligi: ishonchli qurilmalar, PIN serverda, rol bo'yicha RLS, 6 xonali PIN (6-bosqich, 2-qadam) | "6: server xavfsizligi..." commiti | [x] |
+| 32 | Yorug' rejim (Dribbble uslubi) va admin/kassa uchun chap menyu (6-bosqich, 1-qadam) | "6: yorug' rejim va chap menyu..." commiti | [x] |
 
 ## Yangi chatning birinchi xabari
 

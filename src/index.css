@@ -54,6 +54,9 @@
   --color-gray-900: oklch(14.1% 0.005 285.823);
   --color-gray-950: oklch(10.5% 0.004 285.8);
 
+  /* Karta soyasi (shadow-xs): yumshoq va keng (Dribbble uslubi). Tungi rejimda deyarli ko'rinmaydi */
+  --shadow-xs: 0 1px 2px 0 rgb(41 37 36 / 0.04), 0 4px 16px -4px rgb(41 37 36 / 0.07);
+
   /* Modal va bo'limlar uchun yumshoq paydo bo'lish (kodda: animate-fade-in, animate-fade-in-up) */
   --animate-fade-in: fade-in 0.2s ease-out;
   --animate-fade-in-up: fade-in-up 0.5s ease-out both;
@@ -67,6 +70,38 @@
     from { opacity: 0; transform: translateY(14px); }
     to { opacity: 1; transform: translateY(0); }
   }
+}
+
+/* ==========================================================================
+   YORUG' REJIM (Dribbble uslubi): sahifa iliq oq-krem, kartalar oq, chegaralar yumshoq.
+   Faqat yorug' rejimda neytral gray-* ranglarga juda oz iliq tus beriladi (yorqinligi bir xil,
+   matn kontrasti o'zgarmaydi). Tungi rejim (.dark) avvalgi zinc ranglarida qoladi.
+   ========================================================================== */
+:root:not(.dark) {
+  --color-gray-50: oklch(98.6% 0.003 84);
+  --color-gray-100: oklch(96.9% 0.0045 84);
+  --color-gray-200: oklch(93.2% 0.006 80);
+  --color-gray-300: oklch(87.4% 0.008 76);
+  --color-gray-400: oklch(70.6% 0.012 70);
+  --color-gray-500: oklch(55.3% 0.014 65);
+  --color-gray-600: oklch(44.3% 0.013 60);
+  --color-gray-700: oklch(27.5% 0.008 56);
+  --color-gray-800: oklch(21.1% 0.007 56);
+  --color-gray-900: oklch(14.2% 0.006 56);
+}
+
+/* Sahifa yorug', lekin biror qism doim to'q (.dark) bo'lsa - u yerda asl zinc ranglar */
+:root:not(.dark) .dark {
+  --color-gray-50: oklch(98.5% 0 0);
+  --color-gray-100: oklch(96.7% 0.001 286.375);
+  --color-gray-200: oklch(92% 0.004 286.32);
+  --color-gray-300: oklch(87.1% 0.006 286.286);
+  --color-gray-400: oklch(70.5% 0.015 286.067);
+  --color-gray-500: oklch(55.2% 0.016 285.938);
+  --color-gray-600: oklch(44.2% 0.017 285.786);
+  --color-gray-700: oklch(27.4% 0.006 286.033);
+  --color-gray-800: oklch(21% 0.006 285.885);
+  --color-gray-900: oklch(14.1% 0.005 285.823);
 }
 
 /* Tailwind 3 (CDN) bilan bir xil ko'rinish uchun moslik qoidalari */

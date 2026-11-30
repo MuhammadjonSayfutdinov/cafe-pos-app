@@ -14,6 +14,7 @@ import { itemUsage, normalizeUnit } from '../utils/inventoryCalc';
 import { cancelWholeOrder, keepInKitchenOnPayment, kitchenSummary } from '../utils/kitchenFlow';
 import { applyRefund, refundExpense, restockLinesOf } from '../utils/refunds';
 import CashierRefundsPanel from './CashierRefundsPanel';
+import { SidebarSection, SidebarSubItem, useSidebar } from './AppSidebar';
 
 // ==========================================
 // 1. STANDART DOIMIY MIJOZLAR VA VIP DARAJALAR
@@ -1129,11 +1130,54 @@ export default function CashierMode({
     );
   }, [safeCustomers, crmSearch]);
 
+  // Chap menyu bo'lsa (admin va kassir, AppSidebar) kassa bo'limlari va amallari menyuda:
+  // planshet va kompyuterda tepadagi tugmalar yashiriladi (telefonda qoladi)
+  const hasSidebar = Boolean(useSidebar());
+
   // ==========================================
   // 13. RENDER (UI DIZAYN)
   // ==========================================
   return (
     <div className="max-w-7xl mx-auto flex flex-col gap-4 pb-6 animate-fade-in">
+      {/* CHAP MENYUDA: kassa bo'limlari (faol "Kassa" bandi ostida) */}
+      <SidebarSection>
+        <SidebarSubItem
+          icon="🧾"
+          label="Ochiq cheklar"
+          short="Ochiq"
+          badge={activeOrders.length}
+          active={activeTab === 'active'}
+          onClick={() => setActiveTab('active')}
+        />
+        <SidebarSubItem
+          icon="📝"
+          label="Qarzlar"
+          badge={debtOrders.length}
+          active={activeTab === 'debt'}
+          onClick={() => setActiveTab('debt')}
+        />
+        <SidebarSubItem
+          icon="🎁"
+          label="Mijozlar va bonus"
+          short="Mijozlar"
+          badge={safeCustomers.length}
+          onClick={() => setIsCrmModalOpen(true)}
+        />
+        <SidebarSubItem
+          icon="💸"
+          label="Xarajat qo'shish"
+          short="Xarajat"
+          onClick={() => setIsExpenseModalOpen(true)}
+        />
+        <SidebarSubItem
+          icon="📋"
+          label="Smena chiqimlari"
+          short="Chiqimlar"
+          badge={currentShiftExpenses.length}
+          onClick={() => setIsExpenseListModalOpen(true)}
+        />
+      </SidebarSection>
+
       {/* To'langan chekdan oshxona rad etgan taom: mijozga qaytariladigan pul */}
       <CashierRefundsPanel orders={safeOrders} onRefund={handleRefund} />
 
@@ -1194,7 +1238,7 @@ export default function CashierMode({
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2 shrink-0">
+        <div className={`flex flex-wrap gap-2 shrink-0 ${hasSidebar ? 'md:hidden' : ''}`}>
           <button
             type="button"
             onClick={() => setIsCrmModalOpen(true)}
