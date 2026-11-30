@@ -74,6 +74,13 @@ export default function QrRequestsPanel({ requests, orders, onAccept, onReject }
                 {req.keyOk === true && <span className="text-emerald-700 dark:text-emerald-300">🔐 Stoldagi QR skaner qilingan</span>}
                 {req.keyOk === false && <span className="text-red-600 dark:text-red-300">⚠️ Eski yoki qo'lda yozilgan havola: stolda mijoz borligini tekshiring</span>}
                 {req.geoChecked && <span className="text-emerald-700 dark:text-emerald-300">📍 Kafe ichidan</span>}
+                {/* Mijoz raqami Telegram bot orqali tasdiqlangan (supabase/phone.sql): xodimga faqat yashirin raqam */}
+                {req.customer && typeof req.customer === 'object' && req.customer.verified === 'telegram' && (
+                  <span className="text-emerald-700 dark:text-emerald-300" data-testid="qr-request-customer">
+                    ✅ Tasdiqlangan mijoz{req.customer.name ? `: ${String(req.customer.name)}` : ''}
+                    {req.customer.phoneMasked ? `, ${String(req.customer.phoneMasked)}` : ''} (Telegram)
+                  </span>
+                )}
               </p>
             </div>
             <div className="flex gap-2 shrink-0">

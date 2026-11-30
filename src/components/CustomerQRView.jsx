@@ -5,6 +5,7 @@ import DishImage from './DishImage';
 import DishGallery from './DishGallery';
 import { getMenuImages, getMenuThumb, getMenuDescription } from '../utils/menuImages';
 import { billableSubtotal, buildOrderLines } from '../qr/customerLines';
+import { maskPhone } from '../qr/phoneVerify';
 
 // Har bir taomning holati (mijoz uchun): oshxona rad etgan va bekor qilingan taom alohida ko'rinadi
 const LINE_STATE = {
@@ -36,7 +37,8 @@ const ICON_PATHS = {
   trash: ['M3 6h18', 'M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6', 'M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2'],
   plus: ['M12 5v14', 'M5 12h14'],
   minus: ['M5 12h14'],
-  chair: ['M5 11V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7', 'M3 11h18v3H3z', 'M5 14v8', 'M19 14v8']
+  chair: ['M5 11V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7', 'M3 11h18v3H3z', 'M5 14v8', 'M19 14v8'],
+  phone: ['M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z', 'M12 18h.01']
 };
 
 const Icon = ({ name, className = 'w-5 h-5' }) => (
@@ -58,7 +60,11 @@ export default function CustomerQRView({
   notice = null,
   onSubmitOrder, 
   onCallWaiter, 
-  onExitGuest 
+  onExitGuest,
+  // Mijoz telefonini Telegram orqali tasdiqlash (QR sahifa, src/qr/PhoneVerifyModal.jsx):
+  // customerPhone - tasdiqlangan raqam ('' - yo'q), onOpenPhone - oynani ochish (berilmasa tugma ko'rinmaydi)
+  customerPhone = '',
+  onOpenPhone
 }) {
   // ==========================================
   // 1. XAVFSIZ MA'LUMOTLARNI TAYYORLASH
@@ -402,6 +408,23 @@ export default function CustomerQRView({
             </span>
 
             <div className="flex items-center gap-2 shrink-0">
+              {/* Telefon raqami: tasdiqlash yoki tasdiqlangan raqam */}
+              {typeof onOpenPhone === 'function' && (
+                <button
+                  type="button"
+                  onClick={onOpenPhone}
+                  aria-label={customerPhone ? `Telefon raqamingiz tasdiqlangan: ${maskPhone(customerPhone)}` : 'Telefon raqamini tasdiqlash'}
+                  data-testid="phone-open"
+                  className="relative px-3 sm:px-4 py-2.5 rounded-full font-semibold text-xs sm:text-sm flex items-center gap-2 bg-white/10 hover:bg-white/20 border border-white/15 backdrop-blur-md text-zinc-100 transition active:scale-95"
+                >
+                  <Icon name="phone" className="w-4 h-4" />
+                  <span className="hidden sm:inline">{customerPhone ? maskPhone(customerPhone) : 'Raqamni tasdiqlash'}</span>
+                  {customerPhone && (
+                    <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-zinc-900" aria-hidden="true" />
+                  )}
+                </button>
+              )}
+
               {/* Ofitsiant chaqirish tugmasi (Header ichida) */}
               <button
                 type="button"
@@ -1060,6 +1083,26 @@ export default function CustomerQRView({
                   </span>
                 </div>
               </div>
+
+              {typeof onOpenPhone === 'function' && (customerPhone ? (
+                <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400" data-testid="cart-phone">
+                  ✅ Tasdiqlangan raqam bilan: {maskPhone(customerPhone)}
+                </p>
+              ) : (
+                <div className="flex items-center gap-3 p-3 rounded-2xl bg-sky-50 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-500/30">
+                  <p className="flex-1 text-xs font-medium text-sky-800 dark:text-sky-200">
+                    📱 Raqamingizni Telegram orqali tasdiqlang (ixtiyoriy): buyurtma «✅ tasdiqlangan mijoz» belgisi bilan boradi.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onOpenPhone}
+                    data-testid="cart-phone"
+                    className="shrink-0 px-3.5 py-2 rounded-full bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold transition active:scale-95"
+                  >
+                    Tasdiqlash
+                  </button>
+                </div>
+              ))}
 
               {noticeBox}
 

@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import CustomerQRView from '../components/CustomerQRView';
 import { createQrApi } from './qrApi';
 import { buildRequestLines } from './customerLines';
+import { phoneCtx } from './phoneVerify';
+import usePhoneVerification from './usePhoneVerification';
+import PhoneVerifyModal from './PhoneVerifyModal';
 
 // Mijoz telefonidagi QR-menyu (?table=3-Stol&k=<stol kaliti>). Kirish talab qilinmaydi.
 // Buyurtma "so'rov" bo'lib boradi; ofitsiant qabul qilgach oshxonaga tushadi.
@@ -9,6 +12,8 @@ import { buildRequestLines } from './customerLines';
 // Himoya (server tekshiradi: supabase/qr.sql -> qr_access):
 //  - band stolga faqat stoldagi QR stikerni skaner qilgan mijoz (to'g'ri k=) buyurtma beradi;
 //  - "faqat kafe ichidan" yoqilgan bo'lsa, buyurtma va chaqiruvga telefon joylashuvi qo'shiladi.
+// Telefon raqami (ixtiyoriy): kafening Telegram boti orqali tasdiqlanadi (src/qr/phoneVerify.ts,
+// supabase/phone.sql). Tasdiqlangan bo'lsa, buyurtma xodimga "✅ Tasdiqlangan mijoz" belgisi bilan boradi.
 const STORE_KEY = (table) => `qr_my_requests_${table}`;
 const POLL_MS = 8000;
 const POSITION_MAX_AGE_MS = 60000;
@@ -61,6 +66,11 @@ export default function PublicQrApp({ table, tableKey = '' }) {
   geoRequiredRef.current = geoRequired;
   const positionRef = useRef(null); // { lat, lng, acc, at }
 
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const phone = usePhoneVerification(api, { watching: phoneOpen });
+  const phoneSessionRef = useRef(phone.session);
+  phoneSessionRef.current = phone.session;
+
   useEffect(() => {
     try {
       localStorage.setItem(STORE_KEY(table), JSON.stringify(mine));
@@ -73,7 +83,8 @@ export default function PublicQrApp({ table, tableKey = '' }) {
   // (o'zi ochgan chekka kalitsiz ham qo'shimcha buyurtma bera olsin)
   const baseCtx = useCallback(() => ({
     k: tableKey,
-    r: mineRef.current.filter(isTracked).map(r => r.id).slice(0, 20)
+    r: mineRef.current.filter(isTracked).map(r => r.id).slice(0, 20),
+    ...phoneCtx(phoneSessionRef.current)
   }), [tableKey]);
 
   const loadMenu = useCallback(async (qrApi) => {
@@ -205,7 +216,12 @@ export default function PublicQrApp({ table, tableKey = '' }) {
         total: res.subTotal
       };
       setMine(prev => [record, ...prev]);
-      return { ok: true, message: "📨 Buyurtma ofitsiantga yuborildi. Tasdiqlanishini kuting." };
+      return {
+        ok: true,
+        message: res.customer
+          ? "📨 Buyurtma tasdiqlangan raqamingiz bilan ofitsiantga yuborildi. Tasdiqlanishini kuting."
+          : "📨 Buyurtma ofitsiantga yuborildi. Tasdiqlanishini kuting."
+      };
     } catch (e) {
       return { ok: false, error: e.message };
     }
@@ -264,7 +280,12 @@ export default function PublicQrApp({ table, tableKey = '' }) {
     return <Message title="Menyu yuklanmoqda..." spinner />;
   }
 
+  const verifiedPhone = phone.session?.status === 'verified' ? phone.session.phone : '';
+  // Bot ulanmagan (yoki supabase/phone.sql yo'q) bo'lsa tasdiq tugmasi ko'rinmaydi
+  const phoneEnabled = Boolean(phone.bot || verifiedPhone);
+
   return (
+    <>
     <CustomerQRView
       cafeName={data.cafe_name || 'Menyu'}
       table={table}
@@ -276,7 +297,11 @@ export default function PublicQrApp({ table, tableKey = '' }) {
       notice={notice}
       onSubmitOrder={handleSubmit}
       onCallWaiter={handleCallWaiter}
+      customerPhone={verifiedPhone}
+      onOpenPhone={phoneEnabled ? () => setPhoneOpen(true) : undefined}
     />
+    {phoneOpen && <PhoneVerifyModal verification={phone} onClose={() => setPhoneOpen(false)} />}
+    </>
   );
 }
 

@@ -8,6 +8,9 @@
 //   POST /__slow {"ms": 6000} - har bir javobni kechiktirish (sekin internet), 0 - o'chirish,
 //   GET /__stats - /all so'rovlari soni (to'liq va faqat o'zgarishlar)
 // FAKE_OLD_QR_SQL=1: yangilanmagan supabase/qr.sql ni taqlid qiladi (p_ctx parametri yo'q)
+// Telefon tasdig'i (supabase/phone.sql): bot nomi FAKE_TG_BOT (standart: kafe_test_bot, '' - ulanmagan).
+//   Telegram botini taqlid qilish: POST /__tg {"action":"bind"|"confirm","token","phone","name"}
+//   Admin "Botni ulash": GET /functions/v1/telegram-bot?setup=1
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 
@@ -16,6 +19,16 @@ const PASSWORD = 'parol123';
 
 let records = new Map();
 let kv = new Map();
+// supabase/phone.sql -> pos_phone_sessions (id -> { secretHash, status, phone, name, createdAt, expiresAt })
+let phoneSessions = new Map();
+const tgBot = process.env.FAKE_TG_BOT ?? 'kafe_test_bot';
+const sha = (v) => createHash('sha256').update(String(v)).digest('hex');
+const rnd = (n) => [...Array(n)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
+const maskPhone = (p) => (/^\+998\d{9}$/.test(p) ? `+998 ${p.slice(4, 6)} *** ** ${p.slice(-2)}` : `${p.slice(0, 4)} *** ${p.slice(-2)}`);
+const phoneSession = (id, secret) => {
+  const s = phoneSessions.get(String(id || ''));
+  return s && s.secretHash === sha(secret || '') && s.expiresAt > Date.now() ? s : null;
+};
 let offline = false;
 let slowMs = 0;
 let stats = { allFull: 0, allSince: 0 };
@@ -150,9 +163,11 @@ const rpc = {
         variantName: v?.name || '1 porsiya', price, quantity: q, note: String(it.note || '').slice(0, 200), category: m.category };
     });
     const id = `qr_${now}_${Math.random().toString(16).slice(2, 10)}`;
+    const ps = p_ctx && typeof p_ctx === 'object' ? phoneSession(p_ctx.cs, p_ctx.cst) : null;
+    const customer = ps && ps.status === 'verified' ? { name: ps.name || '', phoneMasked: maskPhone(ps.phone), verified: 'telegram' } : null;
     putRecord('pos_qr_requests', id, { id, table: p_table, items, subTotal: sub, note: String(p_note).slice(0, 300), status: 'pending', createdAt: now, time: hhmm(),
-      keyOk: acc.key_ok, geoChecked: acc.geo_required }, 'qr');
-    return { ok: true, id, items, subTotal: sub };
+      keyOk: acc.key_ok, geoChecked: acc.geo_required, ...(customer ? { customer } : {}) }, 'qr');
+    return { ok: true, id, items, subTotal: sub, customer: Boolean(customer) };
   },
   qr_call_waiter({ p_table, p_ctx }) {
     if (!tableExists(p_table)) throw new Error(`Stol topilmadi: ${p_table}`);
@@ -200,6 +215,27 @@ const rpc = {
       return { id: r.id, status, orderStatus: null, closed: Number(r.data.handledAt || 0) < Date.now() - 60000, ...empty };
     });
   },
+  // supabase/phone.sql
+  cust_phone_config() {
+    return { ok: true, bot: tgBot || null };
+  },
+  cust_phone_start() {
+    if (!tgBot) throw hintError('Telefonni tasdiqlash hozircha yoqilmagan', 'off');
+    const id = rnd(32);
+    const secret = rnd(64);
+    phoneSessions.set(id, { secretHash: sha(secret), status: 'pending', createdAt: Date.now(), expiresAt: Date.now() + 15 * 60000 });
+    return { ok: true, id, secret, bot: tgBot, expires_in: 900 };
+  },
+  cust_phone_status({ p_id, p_secret }) {
+    const s = phoneSession(p_id, p_secret);
+    if (!s) return { status: 'expired' };
+    if (s.status === 'verified') return { status: 'verified', phone: s.phone, name: s.name || '', verifiedAt: s.verifiedAt };
+    return { status: s.status, expiresIn: Math.round((s.expiresAt - Date.now()) / 1000) };
+  },
+  cust_phone_forget({ p_id, p_secret }) {
+    if (phoneSession(p_id, p_secret)) phoneSessions.delete(String(p_id));
+    return { ok: true };
+  },
   qr_claim_request({ p_id, p_status, p_by = '' }) {
     if (!['accepted', 'rejected'].includes(p_status)) throw new Error(`Noto'g'ri holat: ${p_status}`);
     const r = live('pos_qr_requests').find(x => x.id === p_id);
@@ -223,8 +259,26 @@ http.createServer(async (req, res) => {
   if (url.pathname === '/__state') {
     return send(res, 200, { records: [...records.values()], kv: [...kv.values()], offline });
   }
+  if (url.pathname === '/__tg') {
+    // Telegram bot taqlidi: bind - mijoz botda Start bosdi, confirm - "📱 Raqamimni yuborish" bosdi
+    const b = (await readBody(req)) || {};
+    const s = phoneSessions.get(String(b.token || ''));
+    if (!s || s.expiresAt <= Date.now()) return send(res, 200, { ok: false, reason: 'expired' });
+    if (b.action === 'bind') s.status = s.status === 'verified' ? s.status : 'bound';
+    if (b.action === 'confirm') {
+      Object.assign(s, { status: 'verified', phone: `+${String(b.phone || '998901234567').replace(/\D/g, '')}`, name: String(b.name || ''),
+        verifiedAt: Date.now(), expiresAt: Date.now() + 180 * 86400000 });
+    }
+    return send(res, 200, { ok: true, status: s.status });
+  }
+  if (url.pathname === '/functions/v1/telegram-bot') {
+    if (!url.searchParams.has('setup')) return send(res, 404, { ok: false, message: 'Bu manzil Telegram bot uchun' });
+    return send(res, 200, tgBot
+      ? { ok: true, bot: tgBot, jwtOff: true, message: `✅ Bot ulandi: @${tgBot}. Mijoz telefoni Telegram orqali tasdiqlanadi.` }
+      : { ok: false, error: 'no_token', message: "⛔ TELEGRAM_BOT_TOKEN siri qo'shilmagan: Edge Functions -> Secrets" });
+  }
   if (url.pathname === '/__reset') {
-    records = new Map(); kv = new Map(); offline = false; slowMs = 0;
+    records = new Map(); kv = new Map(); offline = false; slowMs = 0; phoneSessions = new Map();
     stats = { allFull: 0, allSince: 0 };
     return send(res, 200, { ok: true });
   }

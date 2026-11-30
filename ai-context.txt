@@ -113,6 +113,13 @@ haqiqatan ishlaydi (PROGRESS.md, 3-bosqich).
     qurilmada): src/utils/drafts.ts (saveDraft, findDraftFor, restoreDraftCart), WaiterDraftsPanel.jsx.
     Promo-kod va kupon: src/utils/promo.ts (applyPromoCode / checkPromo -> rule -> calcOrderTotals({ promo })),
     chekka orderPromoRecord. Yangi qoida qo'shsangiz tests/promo.test.js ga tekshiruv yozing (npm run test:promo).
+12l. Mijoz telefoni (6-bosqich, 3-qadam): kafening Telegram boti orqali tasdiqlanadi. Telefon tomoni - src/qr/phoneVerify.ts
+    (sessiya, havola, raqam ko'rinishi/yashirish), holat - usePhoneVerification.js, oyna - PhoneVerifyModal.jsx. Server -
+    supabase/phone.sql (cust_phone_* mijozga ochiq, tg_* faqat service_role), bot - supabase/functions/telegram-bot/index.ts
+    (Supabase Edge Function, bitta fayl, kutubxonasiz; tekshiruv tsc -p supabase/functions va npm run test:phone).
+    Bot tokenini dasturga, KV ga yoki qurilmaga YOZMANG: faqat Edge Function siri TELEGRAM_BOT_TOKEN. Xodim qurilmasiga mijozning
+    to'liq raqamini bermang (QR so'rovida faqat customer: { name, phoneMasked, verified }). Tasdiqlangan mijozni server
+    tomonda aniqlash: cust_phone_of_ctx(p_ctx) (ctx: cs, cst). SQL sinovi: scripts/sql-test/phone-test.sql.
 12i. Tekshiruvlar: Vitest (vitest.config.js), fayllar tests/*.test.js, mantiq modullarini import qiladi
     (src/utils, src/sync, src/qr; brauzer kerak emas). Yangi util/mantiq yozsangiz tekshiruv qo'shing.
     Ishga tushirish: npm test (hammasi), npm run test:watch, npm run test:kitchen va h.k.
@@ -163,6 +170,9 @@ Mijoz (QR):
   CustomerQRView (915), CustomerMode (926)
   src/qr/PublicQrApp.jsx, qrApi.js   ?table=...&k=... sahifasi (kirishsiz, supabase/qr.sql)
   src/qr/customerLines.ts            "Buyurtmalarim": har taom holati, rad etilgan taom alohida (npm run test:qr)
+  src/qr/phoneVerify.ts, usePhoneVerification.js, PhoneVerifyModal.jsx  telefonni Telegram bot orqali tasdiqlash
+                                     (supabase/phone.sql, supabase/functions/telegram-bot; npm run test:phone)
+  CustomerBotSection                 Admin -> Sozlamalar: "📱 Mijoz telefonini tasdiqlash" (holat, "Botni ulash / tekshirish")
   src/qr/tableKey.js, useQrTableKey.js  stol kaliti (k) va "faqat kafe ichidan" sozlamasi
   QrSecuritySection                  Admin -> Sozlamalar: QR himoyasi (joylashuv, kalitni yangilash)
   WaiterCallsPanel                   mijoz chaqiruvlari (pos_calls) xodim ekranining tepasida
@@ -243,7 +253,12 @@ pos_qr_geofence   { enabled, lat, lng, radius }: QR buyurtma faqat kafe ichidan
 pos_qr_requests   mijoz telefonidan so'rovlar: { id, table, items, subTotal, status
                   ('pending'|'accepted'|'rejected'), keyOk, geoChecked, orderId (qabul qilingach),
                   lineIds (qabul qilingach: items tartibida chekdagi qator kalitlari - telefon har taomni
-                  alohida ko'radi: tayyor, berildi, oshxona rad etdi; src/qr/customerLines.ts) }
+                  alohida ko'radi: tayyor, berildi, oshxona rad etdi; src/qr/customerLines.ts),
+                  customer? { name, phoneMasked: '+998 90 *** ** 67', verified: 'telegram' } - mijoz raqami Telegram
+                  bot orqali tasdiqlangan (supabase/phone.sql); to'liq raqam xodimga bormaydi }
+Mijoz telefonida (QR sahifa, sinxronlanmaydi): qr_customer_phone - { id, secret, status, bot, phone, name, ... }
+                  (src/qr/phoneVerify.ts). Serverda (qurilmalarga kelmaydi): pos_phone_sessions, pos_customer_phones,
+                  pos_tg_bot (supabase/phone.sql).
 
 pos_menu (taom):
   { id, name, category, is_available, variants: [{id, name, price}],

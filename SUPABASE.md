@@ -37,6 +37,8 @@ bitta bazaga ulashni tushuntiradi. Sozlanmasa ham dastur avvalgidek bitta qurilm
    rasm qo'shganda "Rasm ombori yo'q: supabase/storage.sql ni ishga tushiring" xabari chiqadi.
 6. Server xavfsizligi uchun: yana **New query**, [`supabase/security.sql`](supabase/security.sql) → **Run**
    ("Success. No rows returned"). Nima qilishi va tartibi: pastda "6. Server xavfsizligi".
+7. Mijoz telefonini Telegram orqali tasdiqlash uchun (ixtiyoriy): [`supabase/phone.sql`](supabase/phone.sql) va
+   Telegram bot - pastda "7. Mijoz telefonini tasdiqlash".
 
 ## 3. Kafe hisobini yarating va ro'yxatdan o'tishni yoping (MUHIM)
 
@@ -163,7 +165,81 @@ yangilang. `schema.sql`, `qr.sql`, `storage.sql` ni keyin qayta ishga tushirish 
 Mijozga faqat sotuvdagi taomlar nomi va narxi ko'rinadi. Xodimlar, PIN kodlar, mijozlar ro'yxati va boshqa
 stollarning buyurtmalari ko'rinmaydi.
 
-## 7. Pilot oldidan tekshiruv ro'yxati
+## 7. Mijoz telefonini tasdiqlash (Telegram bot)
+
+Mijoz stoldagi QR-menyuda **📱** tugmasini bosadi → kafening Telegram boti ochiladi → **Start** → **📱 Raqamimni
+yuborish** → brauzerga qaytadi, sahifa o'zi "✅ Raqamingiz tasdiqlangan" deydi. Bepul (SMS yo'q, kod yozilmaydi),
+raqamni Telegram o'zi tasdiqlaydi. Keyingi QR-buyurtmalar ofitsiant ekranida **"✅ Tasdiqlangan mijoz: Ism,
++998 90 \*\*\* \*\* 67 (Telegram)"** belgisi bilan chiqadi (to'liq raqam xodimlarga ko'rinmaydi). Tasdiq ixtiyoriy:
+Telegram'i yo'q mijoz avvalgidek buyurtma beradi. Bot ulanmaguncha mijoz sahifasida 📱 tugmasi ko'rinmaydi.
+
+Bot tokeni **faqat Supabase'da** (Edge Function siri) turadi: dasturda, planshetlarda va bazada yo'q.
+
+### 7.1. Telegram'da bot yarating (BotFather)
+
+1. Telegram'da qidiruvga `@BotFather` yozing (ko'k ✓ belgili rasmiy bot) → **Start**.
+2. `/newbot` yuboring.
+3. Bot nomini yozing (mijozlar shuni ko'radi), masalan: `Choyxona Navro'z`.
+4. Foydalanuvchi nomini yozing: lotincha, oxiri `bot` bilan, masalan `choyxona_navroz_bot`.
+   "Sorry, this username is already taken" chiqsa - boshqa nom yozing.
+5. BotFather `1234567890:AAH...` ko'rinishidagi **tokenni** beradi. Nusxalab oling.
+   **Tokenni hech kimga yubormang, dasturga va chatga yozmang** - faqat 7.3-qadamda Supabase'ga.
+6. (Ixtiyoriy) `/setuserpic` - kafe logotipi, `/setdescription` - "Kafe mijozlari telefon raqamini tasdiqlash".
+
+> ⚠️ Xodimlarga xabar yuboradigan (Tizim sozlamalari → Telegram) botni ishlatmang: uning tokeni planshetlarda
+> turadi. Mijozlar uchun **yangi** bot oching.
+
+### 7.2. SQL
+
+1. **SQL Editor → New query** → [`supabase/phone.sql`](supabase/phone.sql) ni to'liq joylang → **Run**
+   ("Success. No rows returned").
+2. Yana **New query** → [`supabase/qr.sql`](supabase/qr.sql) (yangilangan) → **Run** ("Success. No rows returned").
+   Bu QR-buyurtmaga "✅ Tasdiqlangan mijoz" belgisini qo'shadi.
+
+### 7.3. Edge Function (bot dasturi)
+
+1. Chap menyu **Edge Functions** → **Deploy a new function** → **Via Editor**.
+2. Funksiya nomi: `telegram-bot` (aynan shunday, aks holda dastur uni topmaydi).
+3. Muharrirdagi namuna kodni to'liq o'chiring, o'rniga [`supabase/functions/telegram-bot/index.ts`](supabase/functions/telegram-bot/index.ts)
+   faylining hammasini joylang → **Deploy function**.
+4. Funksiya sahifasida (**Details** yoki **Settings**) **JWT tekshiruvini o'chiring** ("Verify JWT" /
+   "Enforce JWT Verification" tugmasi) → **Save**. Sabab: Telegram kalit yubormaydi; funksiya o'zini boshqa yo'l
+   bilan himoya qiladi (Telegram'dan maxfiy sarlavha, tokendan hosil qilinadi).
+5. **Edge Functions → Secrets** → **Add new secret**: Name `TELEGRAM_BOT_TOKEN`, Value - BotFather bergan token →
+   **Save**. Qayta deploy shart emas.
+
+### 7.4. Botni ulash va tekshirish
+
+1. Dasturda: **Boshqaruv → Tizim Sozlamalari → "📱 Mijoz telefonini tasdiqlash (Telegram bot)"** →
+   **🔗 Botni ulash / tekshirish**.
+2. Kutilgan javob: yashil **"✅ Bot ulandi: @choyxona_navroz_bot..."**, yuqorida esa "✅ Ulangan: @...".
+   Xuddi shuni brauzerda ham qilsa bo'ladi: `https://<loyiha>.supabase.co/functions/v1/telegram-bot?setup=1`
+   (javobda `"ok": true`).
+
+| Javob | Nima qilish kerak |
+|-------|-------------------|
+| "TELEGRAM_BOT_TOKEN siri qo'shilmagan" | 7.3, 5-qadam (nomi aynan `TELEGRAM_BOT_TOKEN`) |
+| "Telegram tokenni qabul qilmadi" / "noto'g'ri ko'rinishda" | Tokenni BotFather'dan qayta nusxalang (`/mybots` → bot → API Token) |
+| "supabase/phone.sql ishga tushirilmagan" | 7.2, 1-qadam, keyin qayta tekshiring |
+| "JWT tekshiruvi yoqiq" | 7.3, 4-qadam, keyin qayta tekshiring |
+| "funksiyasi topilmadi" / "Funksiyaga ulanib bo'lmadi" | Funksiya nomi `telegram-bot` ekanini va JWT o'chirilganini tekshiring. Brauzerda yuqoridagi `?setup=1` havolasini oching |
+
+Tugmani istalgan vaqtda qayta bosish xavfsiz (token almashtirilsa - albatta qayta bosing).
+
+### 7.5. Sinab ko'rish
+
+1. Telefonda stol QR kodini skaner qiling → menyu ochiladi → yuqorida **📱** tugmasi.
+2. **📱** → **"✈️ Telegram'ni ochish"** → botda **Start** → **📱 Raqamimni yuborish** → "Share / Ulashish".
+3. Bot "✅ Raqamingiz tasdiqlandi" deydi. Brauzerga qayting: 2-3 soniyada "✅ Raqamingiz tasdiqlangan".
+4. Buyurtma bering: ofitsiant ekranidagi QR-buyurtma kartasida "✅ Tasdiqlangan mijoz: ..." chiqadi.
+
+**Himoya:** havoladagi token bir martalik (15 daqiqa), raqamni faqat uning egasi yubora oladi (bot
+`contact.user_id = from.id` ni tekshiradi; boshqa odamning kontaktini ulashib bo'lmaydi), sahifa natijani faqat o'zidagi
+maxfiy kalit bilan ko'radi, Telegram'dan kelmagan (maxfiy sarlavhasiz) so'rov rad etiladi. Tasdiqlangan raqam telefonda
+180 kun saqlanadi; mijoz 📱 → "Raqamni shu telefondan o'chirish" bilan o'chiradi. Tasdiqlangan mijozlar ro'yxati
+serverda (`pos_customer_phones`) - keyingi qadamlarda (profil, bonus) ishlatiladi; xodim qurilmalariga kelmaydi.
+
+## 8. Pilot oldidan tekshiruv ro'yxati
 
 - [ ] Admin va barcha xodimlarning PIN kodlari almashtirilgan ("Xodimlar va Parollar")
 - [ ] Menyu, narxlar, stollar va kategoriyalar kiritilgan
@@ -173,6 +249,7 @@ stollarning buyurtmalari ko'rinmaydi.
 - [ ] Telefondan "🔔 Ofitsiant" bosildi → kassa/ofitsiant ekranida qizil chaqiruv chiqdi
 - [ ] "🛡️ QR-buyurtma himoyasi": kafe joylashuvi kiritilgan, "Faqat kafe ichidan" yoqilgan (ixtiyoriy)
 - [ ] Har bir qurilma ulangan, sarlavhada `☁️ Bulut` belgisi ko'rinadi
+- [ ] (Ixtiyoriy) Mijoz telefoni tasdig'i: 7-bo'lim bo'yicha bot ulangan, telefondan raqam tasdiqlandi
 - [ ] `supabase/security.sql` ishga tushirilgan; "📱 Qurilmalar" da barcha qurilmalar 🟢 va nomlangan; yangi
   qurilma (masalan, boshqa brauzer) ulanganda tasdiqlash oynasi chiqdi
 - [ ] Sinov: ofitsiant planshetidan buyurtma → oshxona ekranida chiqdi → kassada to'landi
@@ -201,6 +278,8 @@ stollarning buyurtmalari ko'rinmaydi.
 - **Internet butunlay uzilsa** (qurilmalar to'g'ridan-to'g'ri bulutga ulangan bo'lsa) har bir qurilma alohida
   ishlashda davom etadi, lekin bir-biriga ma'lumot uzata olmaydi. Yechim - kafe mahalliy serveri:
   [MAHALLIY-SERVER.md](MAHALLIY-SERVER.md) (qurilmalar Wi-Fi orqali serverga, server bulutga ulanadi).
+- **Telefon tasdig'i** faqat Telegram bilan (bepul). Telegram'i yo'q mijozni ofitsiant tasdiqlashi va SMS - keyingi
+  qadamlarda. Bepul Supabase loyihasi uxlab qolsa (7 kun ishlatilmasa), bot ham javob bermaydi.
 - **Saytning xavfsizlik sarlavhalari** (`vercel.json`, CSP): brauzer faqat shu sayt, `*.supabase.co` va
   `api.telegram.org` ga ulanadi. Supabase uchun o'z domeningizni ishlatsangiz, `vercel.json` dagi
   `connect-src` ga uni qo'shing (aks holda sinxronlash ishlamaydi).

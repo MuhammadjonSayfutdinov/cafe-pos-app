@@ -3,6 +3,9 @@
 //   submitOrder(table, items, note, ctx) -> { ok, id, items, subTotal }
 //   callWaiter(table, ctx) -> { ok }
 //   requestStatus(ids) -> [{ id, status, orderStatus, closed }]
+// Telefonni Telegram orqali tasdiqlash (supabase/phone.sql, src/qr/phoneVerify.ts):
+//   phoneConfig() -> { bot }, phoneStart() -> { id, secret, bot }, phoneStatus(id, secret) -> { status, phone, name },
+//   phoneForget(id, secret)
 // ctx: { k: stol kaliti (QR havoladan), r: oldingi so'rov id lari, lat, lng, acc: joylashuv }
 // Xato: error.message - mijozga ko'rsatiladigan matn, error.hint - 'busy' | 'geo' | 'far'
 
@@ -86,6 +89,10 @@ export async function createQrApi() {
     submitOrder: wrap((table, items, note = '', ctx = {}) =>
       callCompat('qr_submit_order', { p_table: table, p_items: items, p_note: note, p_ctx: ctx })),
     callWaiter: wrap((table, ctx = {}) => callCompat('qr_call_waiter', { p_table: table, p_ctx: ctx })),
-    requestStatus: wrap((ids) => call('qr_request_status', { p_ids: ids }))
+    requestStatus: wrap((ids) => call('qr_request_status', { p_ids: ids })),
+    phoneConfig: wrap(() => call('cust_phone_config', {})),
+    phoneStart: wrap(() => call('cust_phone_start', {})),
+    phoneStatus: wrap((id, secret) => call('cust_phone_status', { p_id: id, p_secret: secret })),
+    phoneForget: wrap((id, secret) => call('cust_phone_forget', { p_id: id, p_secret: secret }))
   };
 }

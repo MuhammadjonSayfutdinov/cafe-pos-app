@@ -5,7 +5,7 @@
 #   PGHOST=/var/tmp/pgtest PGPORT=54329 PGUSER=postgres bash scripts/sql-test/run.sh
 #   ... bash scripts/sql-test/run.sh twice   # SQL fayllarni ikki marta ishga tushirish ham xavfsizmi
 #
-# Natija oxirida "HAMMASI O'TDI" chiqishi kerak; "FAIL: ..." yoki ERROR - xato.
+# Natija oxirida "HAMMASI O'TDI" va "TELEFON SINOVI O'TDI" chiqishi kerak; "FAIL: ..." yoki ERROR - xato.
 set -o pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
@@ -15,15 +15,17 @@ P="psql -X -q -v ON_ERROR_STOP=1"
 $P -d postgres -c "drop database if exists $DB" >/dev/null 2>&1
 $P -d postgres -c "create database $DB" || exit 1
 $P -d "$DB" -f "$DIR/supabase-stub.sql" 2>&1 | grep -v -i "wal_level\|NOTICE\|HINT"
-for f in schema qr storage; do
+for f in schema qr phone storage; do
   $P -d "$DB" -f "$ROOT/supabase/$f.sql" 2>&1 | grep -v NOTICE
 done
 node "$DIR/seed.mjs" | $P -d "$DB" 2>&1 | grep -v NOTICE
 $P -d "$DB" -f "$ROOT/supabase/security.sql" 2>&1 | grep -v NOTICE
 if [ "$1" = "twice" ]; then
-  for f in schema qr storage security; do
+  for f in schema qr phone storage security; do
     $P -d "$DB" -f "$ROOT/supabase/$f.sql" 2>&1 | grep -v NOTICE
   done
 fi
-psql -X -q -d "$DB" -f "$DIR/security-test.sql" 2>&1 \
-  | sed 's/^psql:[^ ]*: //' | grep -E "^(NOTICE|ERROR|FAIL)|HAMMASI|LINE" | sed 's/NOTICE:  //'
+for t in security-test phone-test; do
+  psql -X -q -d "$DB" -f "$DIR/$t.sql" 2>&1 \
+    | sed 's/^psql:[^ ]*: //' | grep -E "^(NOTICE|ERROR|FAIL)|HAMMASI|O'TDI|LINE" | sed 's/NOTICE:  //'
+done

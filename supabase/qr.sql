@@ -16,6 +16,8 @@
 --    Kalitsiz (havolani qo'lda yozgan) faqat bo'sh stolga buyurtma bera oladi.
 --  * "Faqat kafe ichidan" yoqilgan bo'lsa (Admin -> Tizim Sozlamalari, pos_qr_geofence),
 --    buyurtma va ofitsiant chaqiruvi telefon joylashuvi kafe radiusida bo'lsagina qabul qilinadi.
+--  * Mijoz raqamini Telegram bot orqali tasdiqlagan bo'lsa (supabase/phone.sql), so'rovga
+--    "customer" belgisi yoziladi: ism va yashirin raqam (+998 90 *** ** 67), to'liq raqam emas.
 
 -- Eski versiyadagi funksiyalar: parametrlari o'zgardi (bir xil nomli ikki funksiya qolmasin)
 drop function if exists public.qr_menu(text);
@@ -204,6 +206,16 @@ begin
 end;
 $$;
 
+-- Tasdiqlangan mijoz (supabase/phone.sql). Fayl hali ishga tushirilmagan bo'lsa - bo'sh funksiya
+-- (phone.sql uni haqiqiysi bilan almashtiradi; qr.sql ni qayta ishga tushirish uni buzmaydi)
+do $$
+begin
+  if to_regprocedure('public.cust_phone_of_ctx(jsonb)') is null then
+    create function public.cust_phone_of_ctx(p_ctx jsonb) returns jsonb language sql stable as 'select null::jsonb';
+  end if;
+end;
+$$;
+
 -- 2) Buyurtma so'rovi: ofitsiant tasdiqlashini kutadi
 create or replace function public.qr_submit_order(p_table text, p_items jsonb, p_note text default '',
                                                   p_ctx jsonb default '{}'::jsonb)
@@ -225,6 +237,7 @@ declare
   v_now_ms   bigint := floor(extract(epoch from clock_timestamp()) * 1000);
   v_id       text;
   v_access   jsonb;
+  v_customer jsonb;
 begin
   if not qr_table_exists(p_table) then
     raise exception 'Stol topilmadi: %', p_table;
@@ -233,6 +246,7 @@ begin
   if v_access ? 'error' then
     raise exception using message = v_access ->> 'error', hint = v_access ->> 'hint';
   end if;
+  v_customer := public.cust_phone_of_ctx(p_ctx);
   if p_items is null or jsonb_typeof(p_items) <> 'array'
      or jsonb_array_length(p_items) = 0 or jsonb_array_length(p_items) > 30 then
     raise exception 'Savat noto''g''ri (1 dan 30 tagacha taom)';
@@ -318,9 +332,10 @@ begin
     -- Xodim ekranida: QR stiker skaner qilinganmi (kalit to'g'ri), joylashuv tekshirilganmi
     'keyOk', coalesce((v_access ->> 'key_ok')::boolean, false),
     'geoChecked', coalesce((v_access ->> 'geo_required')::boolean, false)
-  ), 'qr');
+  ) || case when v_customer is not null then jsonb_build_object('customer', v_customer) else '{}'::jsonb end, 'qr');
 
-  return jsonb_build_object('ok', true, 'id', v_id, 'items', v_items, 'subTotal', v_sub);
+  return jsonb_build_object('ok', true, 'id', v_id, 'items', v_items, 'subTotal', v_sub,
+                            'customer', v_customer is not null);
 end;
 $$;
 
@@ -489,6 +504,7 @@ $$;
 revoke all on function public.qr_table_exists(text) from public, anon, authenticated;
 revoke all on function public.qr_table_busy(text) from public, anon, authenticated;
 revoke all on function public.qr_access(text, jsonb) from public, anon, authenticated;
+revoke all on function public.cust_phone_of_ctx(jsonb) from public, anon, authenticated;
 revoke all on function public.qr_menu(text, jsonb) from public;
 revoke all on function public.qr_submit_order(text, jsonb, text, jsonb) from public;
 revoke all on function public.qr_call_waiter(text, jsonb) from public;

@@ -105,11 +105,18 @@ Server xavfsizligi (PIN keshi, qurilma tasdig'i, rad etilgan o'zgarishlar):
 npm run test:security
 ```
 
-`supabase/security.sql` ning o'zini mahalliy PostgreSQL'da sinash (faqat dasturchi kompyuterida, PostgreSQL kerak):
+Mijoz telefonini Telegram bot orqali tasdiqlash (telefon tomoni va bot - Edge Function):
+
+```bash
+npm run test:phone
+```
+
+`supabase/security.sql` va `supabase/phone.sql` ning o'zini mahalliy PostgreSQL'da sinash (faqat dasturchi kompyuterida, PostgreSQL kerak):
 `scripts/sql-test/run.sh` faylining boshidagi izohga qarang.
 
 Barcha tekshiruvlar bittada (oshxona, huquqlar, mijoz ekrani, yo'qotish hisoboti, cheklarni birlashtirish,
-sexlar va KOT, qaytarish, olib ketish, chek summasi, promo-kod, buyurtma turi, qoralamalar, server xavfsizligi):
+sexlar va KOT, qaytarish, olib ketish, chek summasi, promo-kod, buyurtma turi, qoralamalar, server xavfsizligi,
+telefon tasdig'i va Telegram bot):
 
 ```bash
 npm test

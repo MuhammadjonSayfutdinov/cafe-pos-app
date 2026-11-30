@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
-    "typecheck": "tsc -p . && tsc -p server",
-    "build": "tsc -p . && tsc -p server && vite build",
+    "typecheck": "tsc -p . && tsc -p server && tsc -p supabase/functions",
+    "build": "tsc -p . && tsc -p server && tsc -p supabase/functions && vite build",
     "preview": "vite preview",
     "hub": "node server/hub.mjs",
     "test": "vitest run",
@@ -24,6 +24,7 @@
     "test:type": "vitest run tests/order-type",
     "test:drafts": "vitest run tests/drafts",
     "test:security": "vitest run tests/security tests/sync-security",
+    "test:phone": "vitest run tests/phone-verify tests/telegram-bot",
     "test:sql": "bash scripts/sql-test/run.sh"
   },
   "dependencies": {
