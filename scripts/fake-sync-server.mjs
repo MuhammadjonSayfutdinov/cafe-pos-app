@@ -11,6 +11,8 @@
 // Telefon tasdig'i (supabase/phone.sql): bot nomi FAKE_TG_BOT (standart: kafe_test_bot, '' - ulanmagan).
 //   Telegram botini taqlid qilish: POST /__tg {"action":"bind"|"confirm","token","phone","name"}
 //   Admin "Botni ulash": GET /functions/v1/telegram-bot?setup=1
+// Mijoz ilovasi (supabase/app.sql): app_home, app_submit_order, app_profile, app_history, app_book, app_bookings,
+//   app_cancel_booking, app_customer_phone (soddalashtirilgan; vaqt - Toshkent, UTC+5)
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 
@@ -25,6 +27,12 @@ const tgBot = process.env.FAKE_TG_BOT ?? 'kafe_test_bot';
 const sha = (v) => createHash('sha256').update(String(v)).digest('hex');
 const rnd = (n) => [...Array(n)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
 const maskPhone = (p) => (/^\+998\d{9}$/.test(p) ? `+998 ${p.slice(4, 6)} *** ** ${p.slice(-2)}` : `${p.slice(0, 4)} *** ${p.slice(-2)}`);
+// supabase/phone.sql -> pos_customer_phones.ref: raqamga bog'liq tasodifiy belgi
+const phoneRefs = new Map();
+const refOf = (phone) => {
+  if (!phoneRefs.has(phone)) phoneRefs.set(phone, rnd(32));
+  return phoneRefs.get(phone);
+};
 const phoneSession = (id, secret) => {
   const s = phoneSessions.get(String(id || ''));
   return s && s.secretHash === sha(secret || '') && s.expiresAt > Date.now() ? s : null;
@@ -79,7 +87,7 @@ const tableExists = (t) => {
   return Array.isArray(tables) && tables.some(x => (typeof x === 'string' ? x === t : x?.name === t));
 };
 const hhmm = () => new Date().toTimeString().slice(0, 5);
-const recentQr = (t) => live('pos_qr_requests').filter(r => (!t || r.data.table === t) && Date.now() - Date.parse(r.created_at) < 60000).length;
+const recentQr = (t) => live('pos_qr_requests').filter(r => (!t || (r.data.table === t && r.data.source !== 'app')) && Date.now() - Date.parse(r.created_at) < 60000).length;
 
 // supabase/qr.sql -> qr_table_busy, qr_access
 const CLOSED = ["To'langan", 'Qarz', 'Arxiv', 'Bekor qilindi'];
@@ -124,6 +132,73 @@ const requireAccess = (table, ctx) => {
   return a;
 };
 
+// Narx serverda (qr.sql / app.sql bilan bir xil qoida)
+const priceItems = (p_items, prefix) => {
+  if (!Array.isArray(p_items) || p_items.length === 0 || p_items.length > 30) throw new Error("Savat noto'g'ri (1 dan 30 tagacha taom)");
+  let sub = 0;
+  const items = p_items.map((it, i) => {
+    const m = live('pos_menu').find(r => r.id === String(it.menu_id) && r.data.is_available !== false)?.data;
+    if (!m) throw new Error('Taom topilmadi yoki tugagan. Menyuni yangilang');
+    const vs = Array.isArray(m.variants) ? m.variants : [];
+    let v = null;
+    if (vs.length) {
+      v = vs.length === 1 && !it.variant_name ? vs[0] : vs.find(x => x.name === it.variant_name);
+      if (!v) throw new Error("Menyu o'zgargan. Sahifani yangilang");
+    }
+    const price = Number(v ? v.price : m.price) || 0;
+    const q = Math.min(Math.max(parseInt(it.quantity, 10) || 1, 1), 20);
+    sub += price * q;
+    return { cartItemId: `${prefix}_${i + 1}`, id: m.id, name: vs.length > 1 ? `${m.name} (${v.name})` : m.name, baseName: m.name,
+      variantName: v?.name || '1 porsiya', price, quantity: q, note: String(it.note || '').slice(0, 200), category: m.category };
+  });
+  return { items, sub };
+};
+const verifiedOf = (ctx) => {
+  const ps = ctx && typeof ctx === 'object' ? phoneSession(ctx.cs, ctx.cst) : null;
+  return ps && ps.status === 'verified' ? ps : null;
+};
+
+// --- supabase/app.sql (mijoz ilovasi) ---
+const TZ_MS = 5 * 3600000;
+const localMin = (ms = Date.now()) => { const d = new Date(ms + TZ_MS); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+const hm = (x) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(x || '')) ? Number(x.slice(0, 2)) * 60 + Number(x.slice(3)) : -1);
+const appSettings = () => {
+  const s = kv.get('pos_app_settings')?.value || {};
+  const n = (x, d, lo, hi) => (typeof x === 'number' ? Math.min(Math.max(Math.round(x), lo), hi) : d);
+  return { orders: s.orders === true, bookings: s.bookings === true, radiusKm: typeof s.radiusKm === 'number' ? Math.min(Math.max(s.radiusKm, 0), 200) : 0,
+    bookingDays: n(s.bookingDays, 14, 1, 60), maxGuests: n(s.maxGuests, 20, 1, 100), prepMinutes: n(s.prepMinutes, 20, 5, 120) };
+};
+const appInfo = () => {
+  const i = kv.get('pos_cafe_info')?.value || {};
+  const ok = typeof i.lat === 'number' && typeof i.lng === 'number';
+  return { address: String(i.address || '').slice(0, 200), landmark: String(i.landmark || '').slice(0, 200),
+    phone: String(i.phone || '').replace(/[^0-9+ ()-]/g, '').slice(0, 30), about: String(i.about || '').slice(0, 300),
+    hoursFrom: hm(i.hoursFrom) >= 0 ? i.hoursFrom : null, hoursTo: hm(i.hoursTo) >= 0 ? i.hoursTo : null,
+    lat: ok ? i.lat : null, lng: ok ? i.lng : null };
+};
+const openAt = (min, info) => {
+  const f = hm(info.hoursFrom); const t = hm(info.hoursTo);
+  if (f < 0 || t < 0 || f === t) return true;
+  return f < t ? min >= f && min < t : min >= f || min < t;
+};
+const appCustomer = (ctx) => {
+  const ps = verifiedOf(ctx);
+  return ps ? { phone: ps.phone, name: ps.name || '', ref: refOf(ps.phone), masked: maskPhone(ps.phone) } : null;
+};
+const digits9 = (p) => String(p || '').replace(/\D/g, '').slice(-9);
+const publicItems = (items) => (Array.isArray(items) ? items : []).filter(it => it && typeof it === 'object')
+  .map(it => ({ name: String(it.name || '').slice(0, 120), quantity: Number(it.quantity ?? it.qty ?? 1), price: Number(it.price) || 0, note: String(it.note || '') }));
+const hhmmOf = (ms) => { const d = new Date(ms + TZ_MS); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
+const dateOf = (ms) => new Date(ms + TZ_MS).toISOString().slice(0, 10);
+const atOf = (date, time) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ''));
+  const t = hm(time);
+  if (!m || t < 0) return NaN;
+  const utc = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  if (dateOf(utc - TZ_MS + 12 * 3600000) !== date) return NaN;
+  return utc + t * 60000 - TZ_MS;
+};
+
 const rpc = {
   qr_menu({ p_table, p_ctx }) {
     if (!tableExists(p_table)) throw new Error(`Stol topilmadi: ${p_table}`);
@@ -142,29 +217,14 @@ const rpc = {
     const acc = requireAccess(p_table, p_ctx);
     if (!Array.isArray(p_items) || p_items.length === 0 || p_items.length > 30) throw new Error("Savat noto'g'ri (1 dan 30 tagacha taom)");
     if (recentQr(p_table) >= 3) throw new Error("Juda ko'p so'rov. Bir daqiqadan keyin qayta urinib ko'ring");
-    if (live('pos_qr_requests').filter(r => r.data.table === p_table && r.data.status === 'pending').length >= 3) {
+    if (live('pos_qr_requests').filter(r => r.data.table === p_table && r.data.source !== 'app' && r.data.status === 'pending').length >= 3) {
       throw new Error("Oldingi buyurtmalaringiz hali tasdiqlanmadi. Ofitsiant ko'rib chiqishini kuting");
     }
     const now = Date.now();
-    let sub = 0;
-    const items = p_items.map((it, i) => {
-      const m = live('pos_menu').find(r => r.id === String(it.menu_id) && r.data.is_available !== false)?.data;
-      if (!m) throw new Error('Taom topilmadi yoki tugagan. Menyuni yangilang');
-      const vs = Array.isArray(m.variants) ? m.variants : [];
-      let v = null;
-      if (vs.length) {
-        v = vs.length === 1 && !it.variant_name ? vs[0] : vs.find(x => x.name === it.variant_name);
-        if (!v) throw new Error("Menyu o'zgargan. Sahifani yangilang");
-      }
-      const price = Number(v ? v.price : m.price) || 0;
-      const q = Math.min(Math.max(parseInt(it.quantity, 10) || 1, 1), 20);
-      sub += price * q;
-      return { cartItemId: `qr_${now}_${i + 1}`, id: m.id, name: vs.length > 1 ? `${m.name} (${v.name})` : m.name, baseName: m.name,
-        variantName: v?.name || '1 porsiya', price, quantity: q, note: String(it.note || '').slice(0, 200), category: m.category };
-    });
+    const { items, sub } = priceItems(p_items, `qr_${now}`);
     const id = `qr_${now}_${Math.random().toString(16).slice(2, 10)}`;
-    const ps = p_ctx && typeof p_ctx === 'object' ? phoneSession(p_ctx.cs, p_ctx.cst) : null;
-    const customer = ps && ps.status === 'verified' ? { name: ps.name || '', phoneMasked: maskPhone(ps.phone), verified: 'telegram' } : null;
+    const ps = verifiedOf(p_ctx);
+    const customer = ps ? { name: ps.name || '', phoneMasked: maskPhone(ps.phone), verified: 'telegram', ref: refOf(ps.phone) } : null;
     putRecord('pos_qr_requests', id, { id, table: p_table, items, subTotal: sub, note: String(p_note).slice(0, 300), status: 'pending', createdAt: now, time: hhmm(),
       keyOk: acc.key_ok, geoChecked: acc.geo_required, ...(customer ? { customer } : {}) }, 'qr');
     return { ok: true, id, items, subTotal: sub, customer: Boolean(customer) };
@@ -236,6 +296,134 @@ const rpc = {
     if (phoneSession(p_id, p_secret)) phoneSessions.delete(String(p_id));
     return { ok: true };
   },
+
+  // supabase/app.sql
+  app_home() {
+    const menu = live('pos_menu').filter(r => r.data.is_available !== false).map(r => ({
+      id: r.data.id, name: r.data.name, category: r.data.category, variants: r.data.variants || [], price: r.data.price,
+      description: r.data.description, thumb: r.data.thumb, images: Array.isArray(r.data.images) ? r.data.images.map(x => ({ id: x.id, src: x.src })) : [],
+      is_available: true
+    }));
+    const info = appInfo();
+    const st = appSettings();
+    return { ok: true, version: 1, now: Date.now(), cafe_name: kv.get('pos_cafe_name')?.value, info, openNow: openAt(localMin(), info),
+      settings: st, categories: kv.get('pos_categories')?.value, menu, popular: [] };
+  },
+  app_submit_order({ p_items, p_note = '', p_ctx = {} }) {
+    const st = appSettings();
+    const info = appInfo();
+    if (!st.orders) throw hintError("Ilova orqali buyurtma hozircha o'chiq. Kafega keling yoki qo'ng'iroq qiling", 'off');
+    const c = appCustomer(p_ctx);
+    if (!c) throw hintError('Buyurtma uchun telefon raqamingizni Telegram orqali tasdiqlang', 'phone');
+    if (!openAt(localMin(), info)) throw hintError(`Kafe hozir yopiq. Ish vaqti: ${info.hoursFrom} - ${info.hoursTo}`, 'closed');
+    if (st.radiusKm > 0 && info.lat !== null) {
+      if (typeof p_ctx.lat !== 'number' || typeof p_ctx.lng !== 'number') throw hintError('Buyurtma uchun telefon joylashuviga (GPS) ruxsat bering', 'geo');
+      const rad = (x) => (x * Math.PI) / 180;
+      const a = Math.sin(rad(p_ctx.lat - info.lat) / 2) ** 2 + Math.cos(rad(info.lat)) * Math.cos(rad(p_ctx.lat)) * Math.sin(rad(p_ctx.lng - info.lng) / 2) ** 2;
+      const dist = 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(a)));
+      if (dist - Math.min(Math.max(Number(p_ctx.acc) || 0, 0), 500) > st.radiusKm * 1000) {
+        throw hintError(`Siz kafedan taxminan ${(dist / 1000).toFixed(1)} km uzoqdasiz. Ilova orqali buyurtma kafedan ${st.radiusKm} km ichida qabul qilinadi`, 'far');
+      }
+    }
+    const pick = p_ctx.pickup || 'asap';
+    let at = Date.now() + st.prepMinutes * 60000;
+    let asap = true;
+    if (pick !== 'asap') {
+      if (hm(pick) < 0) throw hintError('Olib ketish vaqtini qayta tanlang', 'pickup');
+      asap = false;
+      at = atOf(dateOf(Date.now()), pick);
+      if (at < Date.now() - 60000) at += 86400000;
+      if (at < Date.now() + Math.min(st.prepMinutes, 15) * 60000 || at > Date.now() + 12 * 3600000) throw hintError('Olib ketish vaqtini qayta tanlang', 'pickup');
+      if (!openAt(hm(pick), info)) throw hintError(`Bu vaqtda kafe yopiq. Ish vaqti: ${info.hoursFrom} - ${info.hoursTo}`, 'pickup');
+    }
+    const mine = live('pos_qr_requests').filter(r => r.data.source === 'app' && r.data.customer?.ref === c.ref);
+    if (mine.filter(r => r.data.status === 'pending').length >= 2) throw hintError("Oldingi buyurtmangiz hali tasdiqlanmadi. Kafe ko'rib chiqishini kuting", 'rate');
+    if (mine.filter(r => Date.now() - Date.parse(r.created_at) < 600000).length >= 5) throw hintError("Juda ko'p buyurtma. 10 daqiqadan keyin qayta urinib ko'ring", 'rate');
+    const now = Date.now();
+    const { items, sub } = priceItems(p_items, `app_${now}`);
+    const id = `app_${now}_${rnd(8)}`;
+    const pickup = { asap, at, time: hhmmOf(at) };
+    putRecord('pos_qr_requests', id, { id, source: 'app', orderType: 'takeaway', table: 'Olib ketish', items, subTotal: sub, note: String(p_note).slice(0, 300),
+      status: 'pending', createdAt: now, time: hhmm(), pickup, customer: { name: c.name, phoneMasked: c.masked, verified: 'telegram', ref: c.ref } }, 'app');
+    return { ok: true, id, items, subTotal: sub, pickup };
+  },
+  app_profile({ p_ctx = {} }) {
+    const c = appCustomer(p_ctx);
+    if (!c) return { ok: false, reason: 'phone' };
+    const d9 = digits9(c.phone);
+    const cust = live('pos_customers').filter(r => digits9(r.data.phone) === d9 && d9.length === 9).sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0]?.data;
+    return { ok: true, phone: c.phone, name: c.name, customer: cust ? { name: cust.name || '', bonusBalance: Number(cust.bonusBalance) || 0,
+      totalSpent: Number(cust.totalSpent) || 0, visitsCount: Number(cust.visitsCount) || 0, lastVisit: cust.lastVisit || '' } : null };
+  },
+  app_history({ p_ctx = {} }) {
+    const c = appCustomer(p_ctx);
+    if (!c) throw hintError("Tarixni ko'rish uchun telefon raqamingizni tasdiqlang", 'phone');
+    const orders = live('pos_orders');
+    const requests = live('pos_qr_requests').filter(r => r.data.customer?.ref === c.ref)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 50).map(r => {
+        const o = r.data.orderId ? [...records.values()].find(x => x.collection === 'pos_orders' && x.id === String(r.data.orderId)) : null;
+        const isApp = r.data.source === 'app';
+        return { id: r.id, source: r.data.source || 'qr', table: r.data.table, createdAt: r.data.createdAt, time: r.data.time, items: publicItems(r.data.items),
+          subTotal: r.data.subTotal, status: r.data.status, pickup: r.data.pickup || null,
+          order: o ? { id: o.id, status: o.data.status, closed: o.deleted || PAID_CLOSED.includes(o.data.status || ''), takeawayNo: o.data.takeawayNo ?? null,
+            total: isApp ? (o.data.total ?? o.data.finalTotal ?? null) : null, earnedBonus: isApp ? (o.data.earnedBonus ?? null) : null } : null };
+      });
+    const d9 = digits9(c.phone);
+    const paid = orders.filter(o => ["To'langan", 'Qarz'].includes(o.data.status) && d9.length === 9 && digits9(o.data.customerPhone) === d9)
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 50).map(o => ({
+        id: o.id, table: o.data.table, takeawayNo: o.data.takeawayNo ?? null, createdAt: o.data.createdAt, closedAt: o.data.closedAtMs ?? o.data.createdAt,
+        status: o.data.status, total: o.data.total ?? o.data.finalTotal, earnedBonus: o.data.earnedBonus ?? null, usedBonus: o.data.usedBonus ?? null, items: publicItems(o.data.items)
+      }));
+    return { ok: true, requests, orders: paid };
+  },
+  app_book({ p_date, p_time, p_guests, p_note = '', p_ctx = {} }) {
+    const st = appSettings();
+    const info = appInfo();
+    if (!st.bookings) throw hintError("Ilova orqali bron qilish hozircha o'chiq. Kafega qo'ng'iroq qiling", 'off');
+    const c = appCustomer(p_ctx);
+    if (!c) throw hintError('Bron qilish uchun telefon raqamingizni Telegram orqali tasdiqlang', 'phone');
+    const at = atOf(p_date, p_time);
+    if (!Number.isFinite(at)) throw hintError("Sana yoki vaqt noto'g'ri", 'date');
+    if (at < Date.now() + 30 * 60000) throw hintError('Bron kamida 30 daqiqa oldin qilinadi. Boshqa vaqtni tanlang', 'date');
+    if (at > Date.now() + st.bookingDays * 86400000) throw hintError(`Bron ko'pi bilan ${st.bookingDays} kun oldin qilinadi`, 'date');
+    if (!openAt(hm(p_time), info)) throw hintError(`Bu vaqtda kafe yopiq. Ish vaqti: ${info.hoursFrom} - ${info.hoursTo}`, 'date');
+    const g = Number(p_guests);
+    if (!Number.isInteger(g) || g < 1 || g > st.maxGuests) throw hintError(`Mehmonlar soni 1 dan ${st.maxGuests} gacha. Katta tadbir uchun kafega qo'ng'iroq qiling`, 'guests');
+    const mine = live('pos_bookings').filter(r => r.data.customer?.ref === c.ref);
+    if (mine.filter(r => ['pending', 'confirmed'].includes(r.data.status) && r.data.at > Date.now()).length >= 3) {
+      throw hintError("Sizda 3 ta faol bron bor. Keraksizini bekor qilib, qayta urinib ko'ring", 'rate');
+    }
+    const now = Date.now();
+    const id = `bk_${now}_${rnd(8)}`;
+    const rec = { id, source: 'app', date: p_date, time: p_time, at, guests: g, note: String(p_note).slice(0, 200), status: 'pending', createdAt: now,
+      customer: { name: c.name, phoneMasked: c.masked, verified: 'telegram', ref: c.ref } };
+    putRecord('pos_bookings', id, rec, 'app');
+    const { customer: _c, ...pub } = rec;
+    return { ok: true, booking: pub };
+  },
+  app_bookings({ p_ctx = {} }) {
+    const c = appCustomer(p_ctx);
+    if (!c) throw hintError("Bronlarni ko'rish uchun telefon raqamingizni tasdiqlang", 'phone');
+    const bookings = live('pos_bookings').filter(r => r.data.customer?.ref === c.ref).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 30)
+      .map(r => ({ id: r.id, date: r.data.date, time: r.data.time, at: r.data.at, guests: r.data.guests, note: r.data.note, status: r.data.status,
+        table: r.data.table ?? null, reply: String(r.data.reply || ''), createdAt: r.data.createdAt }));
+    return { ok: true, bookings };
+  },
+  app_cancel_booking({ p_id, p_ctx = {} }) {
+    const c = appCustomer(p_ctx);
+    if (!c) throw hintError('Telefon raqamingizni tasdiqlang', 'phone');
+    const r = live('pos_bookings').find(x => x.id === String(p_id) && x.data.customer?.ref === c.ref && ['pending', 'confirmed'].includes(x.data.status) && x.data.at > Date.now());
+    if (!r) return { ok: false };
+    putRecord('pos_bookings', r.id, { ...r.data, status: 'cancelled', cancelledBy: 'customer', cancelledAt: Date.now() }, 'app');
+    return { ok: true };
+  },
+  // Soxta serverda xodim huquqi tekshirilmaydi (haqiqiysi: faqat kassir / "Kassa" huquqli admin)
+  app_customer_phone({ p_ref }) {
+    const phone = [...phoneRefs.entries()].find(([, ref]) => ref === String(p_ref || ''))?.[0];
+    if (!phone) return { ok: false, reason: 'not_found' };
+    const s = [...phoneSessions.values()].find(x => x.phone === phone);
+    return { ok: true, phone, name: s?.name || '' };
+  },
   qr_claim_request({ p_id, p_status, p_by = '' }) {
     if (!['accepted', 'rejected'].includes(p_status)) throw new Error(`Noto'g'ri holat: ${p_status}`);
     const r = live('pos_qr_requests').find(x => x.id === p_id);
@@ -278,7 +466,7 @@ http.createServer(async (req, res) => {
       : { ok: false, error: 'no_token', message: "⛔ TELEGRAM_BOT_TOKEN siri qo'shilmagan: Edge Functions -> Secrets" });
   }
   if (url.pathname === '/__reset') {
-    records = new Map(); kv = new Map(); offline = false; slowMs = 0; phoneSessions = new Map();
+    records = new Map(); kv = new Map(); offline = false; slowMs = 0; phoneSessions = new Map(); phoneRefs.clear();
     stats = { allFull: 0, allSince: 0 };
     return send(res, 200, { ok: true });
   }

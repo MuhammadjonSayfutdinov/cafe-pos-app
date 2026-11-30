@@ -22,6 +22,7 @@ import AutoLockControl from './components/AutoLockControl';
 import SyncStatusBadge from './components/SyncStatusBadge';
 import ServerSessionHint from './components/ServerSessionHint';
 import QrRequestsPanel from './components/QrRequestsPanel';
+import BookingsPanel from './components/BookingsPanel';
 import WaiterCallsPanel from './components/WaiterCallsPanel';
 import KitchenNoticesPanel from './components/KitchenNoticesPanel';
 import SidebarLayout, { SidebarMenuButton } from './components/AppSidebar';
@@ -32,6 +33,8 @@ import { CLOSED_ORDER_STATUSES, DELIVERY_STATUS, ORDER_STATUS, TAKEAWAY_TABLE, i
 import { getRoleMeta, getUserTitle } from './constants/roles';
 import { newId } from './utils/ids';
 import { nextTakeawayNo } from './utils/takeaway';
+import { BOOKINGS_KEY, applyBookingAction, reservationFromBooking } from './utils/bookings';
+import { cafeParts } from './utils/cafeTime';
 import { getUpdateResume, setUpdateSession } from './pwa/update';
 import { checkPin, migrateUserPins, pinLengthOf } from './utils/pinHash';
 import { isNetworkError } from './sync/timeouts';
@@ -111,6 +114,9 @@ export default function App() {
   const [expenses, setExpenses] = useSticky('pos_expenses', []);
   const [customers, setCustomers] = useSticky('pos_customers', []);
   const [qrRequests, setQrRequests] = useSticky('pos_qr_requests', []);
+  // Mijoz ilovasidan stol bronlari (supabase/app.sql) va ofitsiant stollar xaritasidagi bronlar (WaiterMode ham ishlatadi)
+  const [bookings, setBookings] = useSticky(BOOKINGS_KEY, []);
+  const [tableReservations, setTableReservations] = useSticky('pos_reservations', {});
   
   // Xavfsizlik va Nazorat Statelari
   const [auditLogs, setAuditLogs] = useSticky('pos_audit_logs', []);
@@ -439,8 +445,10 @@ export default function App() {
   // ==========================================
   // Ombor bu yerda AYIRILMAYDI: yagona joy - kassada to'lov (CashierMode). (B1)
   // Ofitsiant buyurtmalari WaiterMode.handleSubmitOrder orqali yoziladi.
-  // Qaytaradi: taom qo'shilgan chekning id si (yangi yoki dozakaz), bo'sh savatda null
-  const handleOrderSubmit = (arg1, arg2) => {
+  // Qaytaradi: taom qo'shilgan chekning id si (yangi yoki dozakaz), bo'sh savatda null.
+  // extra (QR/ilova so'rovi): yangi chekka qo'shimcha maydonlar (orderType, qrCustomer, appOrder);
+  // dozakazda faqat qrCustomer (chekda hali bo'lmasa)
+  const handleOrderSubmit = (arg1, arg2, extra = null) => {
     let targetTable = guestTable || '1-Stol';
     let incomingItems = [];
 
@@ -486,6 +494,7 @@ export default function App() {
             normalizedItems,
             nowMs
           ),
+          ...(extra?.qrCustomer && !existingOrder.qrCustomer ? { qrCustomer: extra.qrCustomer } : {}),
           updatedAt: nowTime
         };
 
@@ -502,7 +511,8 @@ export default function App() {
         time: nowTime,
         date: new Date(nowMs).toLocaleDateString(),
         // Olib ketish: kunlik raqam ("Olib ketish #3"), bir vaqtda bir nechta ochiq chek
-        ...(targetTable === TAKEAWAY_TABLE ? { takeawayNo: nextTakeawayNo(safeOrders, nowMs) } : {})
+        ...(targetTable === TAKEAWAY_TABLE ? { takeawayNo: nextTakeawayNo(safeOrders, nowMs) } : {}),
+        ...(extra && typeof extra === 'object' ? extra : {})
       };
       targetOrderId = newOrder.id;
 
@@ -543,7 +553,29 @@ export default function App() {
     const reqItems = (Array.isArray(req.items) ? req.items : [])
       .filter(it => it && typeof it === 'object')
       .map(it => ({ ...it, cartItemId: newId('ci_') }));
-    const orderId = status === 'accepted' ? handleOrderSubmit(req.table, reqItems) : null;
+    // Raqami Telegram orqali tasdiqlangan mijoz (phone.sql): chekka ism, yashirin raqam va ref yoziladi -
+    // kassa to'lovda bonusni shu mijozga yozadi (to'liq raqamni kassir serverdan oladi: app_customer_phone).
+    // Mijoz ilovasidan (source 'app') - olib ketish buyurtmasi: olib ketish vaqti va izoh chekda
+    const cust = req.customer && typeof req.customer === 'object' && req.customer.verified === 'telegram' ? req.customer : null;
+    const isAppOrder = req.source === 'app';
+    const extra = {
+      ...(cust ? { qrCustomer: {
+        name: String(cust.name || '').slice(0, 64),
+        phoneMasked: String(cust.phoneMasked || '').slice(0, 30),
+        ref: typeof cust.ref === 'string' ? cust.ref.slice(0, 64) : ''
+      } } : {}),
+      ...(isAppOrder ? {
+        orderType: 'takeaway',
+        appOrder: {
+          requestId: String(req.id),
+          pickupAsap: req.pickup?.asap !== false,
+          pickupAt: Number(req.pickup?.at) || null,
+          pickupTime: typeof req.pickup?.time === 'string' ? req.pickup.time.slice(0, 5) : '',
+          note: String(req.note || '').slice(0, 300)
+        }
+      } : {})
+    };
+    const orderId = status === 'accepted' ? handleOrderSubmit(req.table, reqItems, extra) : null;
     const lineIds = orderId ? reqItems.map(it => it.cartItemId) : [];
 
     // Bajarilgan eski so'rovlarni ro'yxatdan tozalaymiz (1 kundan eski)
@@ -554,10 +586,61 @@ export default function App() {
       .filter(r => r && (r.status === 'pending' || handledAt - Number(r.createdAt || handledAt) < 86400000)));
 
     if (status === 'accepted') {
-      notify(`✅ ${req.table}: QR-buyurtma oshxonaga yuborildi`);
+      notify(isAppOrder
+        ? `✅ Ilova buyurtmasi (olib ketish${extra.appOrder.pickupTime && !extra.appOrder.pickupAsap ? `, ${extra.appOrder.pickupTime}` : ''}) oshxonaga yuborildi`
+        : `✅ ${req.table}: QR-buyurtma oshxonaga yuborildi`);
     } else {
-      addAuditLog("QR-buyurtma rad etildi", `${req.table}: ${(req.items || []).length} xil taom`);
+      addAuditLog(isAppOrder ? 'Ilova buyurtmasi rad etildi' : "QR-buyurtma rad etildi", `${req.table}: ${(req.items || []).length} xil taom`);
     }
+  };
+
+  // ==========================================
+  // 6b. MIJOZ ILOVASIDAN STOL BRONLARI (pos_bookings, supabase/app.sql)
+  // ==========================================
+  // Bron eng so'nggi holatidan o'zgartiriladi (mijoz shu orada bekor qilgan bo'lsa - yozilmaydi).
+  // Bugungi tasdiqlangan bron stol bilan - ofitsiant stollar xaritasiga ham (pos_reservations)
+  const placeBookingOnMap = (b) => {
+    const rec = reservationFromBooking(b);
+    if (!rec) return false;
+    let placed = false;
+    setTableReservations(prev => {
+      const cur = prev && typeof prev === 'object' ? prev : {};
+      const existing = cur[b.table];
+      if (existing && existing.bookingId !== b.id) return cur; // stolda boshqa bron bor
+      placed = true;
+      return { ...cur, [b.table]: rec };
+    });
+    if (!placed) notify(`⚠️ ${b.table} da boshqa bron bor: xaritaga qo'yilmadi`);
+    return placed;
+  };
+  const removeBookingFromMap = (b) => {
+    setTableReservations(prev => {
+      const cur = prev && typeof prev === 'object' ? prev : {};
+      const key = Object.keys(cur).find(k => cur[k]?.bookingId === b.id);
+      if (!key) return cur;
+      const next = { ...cur };
+      delete next[key];
+      return next;
+    });
+  };
+  const handleBookingAction = (booking, action, opts = {}) => {
+    if (!booking?.id) return;
+    let applied = null;
+    setBookings(prev => (Array.isArray(prev) ? prev : []).map(b => {
+      if (!b || b.id !== booking.id) return b;
+      const next = applyBookingAction(b, action, { by: currentUser?.name || '', ...opts });
+      if (next) applied = next;
+      return next || b;
+    }));
+    if (!applied) {
+      notify("⚠️ Bron holati o'zgargan (mijoz bekor qilgan bo'lishi mumkin)");
+      return;
+    }
+    removeBookingFromMap(booking);
+    const today = cafeParts(Date.now()).date;
+    if (applied.status === 'confirmed' && applied.table && cafeParts(Number(applied.at)).date === today) placeBookingOnMap(applied);
+    const label = { confirm: 'Bron tasdiqlandi', reject: 'Bron rad etildi', arrived: 'Bron: mehmon keldi', no_show: 'Bron: mehmon kelmadi', cancel: 'Bron bekor qilindi' }[action] || 'Bron';
+    addAuditLog(label, `${applied.date} ${applied.time}, ${applied.guests} kishi${applied.table ? `, ${applied.table}` : ''} • ${applied.customer?.name || 'Mijoz'} ${applied.customer?.phoneMasked || ''}${applied.reply ? ` • ${applied.reply}` : ''}`);
   };
 
   // ==========================================
@@ -794,6 +877,14 @@ export default function App() {
               orders={orders}
               onAccept={(req) => handleQrRequest(req, 'accepted')}
               onReject={(req) => handleQrRequest(req, 'rejected')}
+            />
+            <BookingsPanel
+              bookings={bookings}
+              tables={tables}
+              reservations={tableReservations}
+              canSeePhone={isAdmin ? hasRight(sessionUser, ownerId, 'cashier') : currentUser.role === 'cashier'}
+              onAction={handleBookingAction}
+              onPlace={placeBookingOnMap}
             />
           </>
         )}

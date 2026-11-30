@@ -25,6 +25,7 @@
     "test:drafts": "vitest run tests/drafts",
     "test:security": "vitest run tests/security tests/sync-security",
     "test:phone": "vitest run tests/phone-verify tests/telegram-bot",
+    "test:app": "vitest run tests/customer-app",
     "test:sql": "bash scripts/sql-test/run.sh"
   },
   "dependencies": {

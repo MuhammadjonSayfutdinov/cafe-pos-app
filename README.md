@@ -111,12 +111,18 @@ Mijoz telefonini Telegram bot orqali tasdiqlash (telefon tomoni va bot - Edge Fu
 npm run test:phone
 ```
 
-`supabase/security.sql` va `supabase/phone.sql` ning o'zini mahalliy PostgreSQL'da sinash (faqat dasturchi kompyuterida, PostgreSQL kerak):
+Mijoz ilovasi (savat, olib ketish vaqti, bron, masofa, tarix, bonus darajasi, ilova sozlamalari):
+
+```bash
+npm run test:app
+```
+
+`supabase/security.sql`, `supabase/phone.sql` va `supabase/app.sql` ning o'zini mahalliy PostgreSQL'da sinash (faqat dasturchi kompyuterida, PostgreSQL kerak):
 `scripts/sql-test/run.sh` faylining boshidagi izohga qarang.
 
 Barcha tekshiruvlar bittada (oshxona, huquqlar, mijoz ekrani, yo'qotish hisoboti, cheklarni birlashtirish,
 sexlar va KOT, qaytarish, olib ketish, chek summasi, promo-kod, buyurtma turi, qoralamalar, server xavfsizligi,
-telefon tasdig'i va Telegram bot):
+telefon tasdig'i va Telegram bot, mijoz ilovasi):
 
 ```bash
 npm test

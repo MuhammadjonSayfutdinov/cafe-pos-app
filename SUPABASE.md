@@ -39,6 +39,7 @@ bitta bazaga ulashni tushuntiradi. Sozlanmasa ham dastur avvalgidek bitta qurilm
    ("Success. No rows returned"). Nima qilishi va tartibi: pastda "6. Server xavfsizligi".
 7. Mijoz telefonini Telegram orqali tasdiqlash uchun (ixtiyoriy): [`supabase/phone.sql`](supabase/phone.sql) va
    Telegram bot - pastda "7. Mijoz telefonini tasdiqlash".
+8. Mijoz ilovasi uchun (ixtiyoriy, 7-banddan keyin): [`supabase/app.sql`](supabase/app.sql) - pastda "8. Mijoz ilovasi".
 
 ## 3. Kafe hisobini yarating va ro'yxatdan o'tishni yoping (MUHIM)
 
@@ -237,9 +238,51 @@ Tugmani istalgan vaqtda qayta bosish xavfsiz (token almashtirilsa - albatta qayt
 `contact.user_id = from.id` ni tekshiradi; boshqa odamning kontaktini ulashib bo'lmaydi), sahifa natijani faqat o'zidagi
 maxfiy kalit bilan ko'radi, Telegram'dan kelmagan (maxfiy sarlavhasiz) so'rov rad etiladi. Tasdiqlangan raqam telefonda
 180 kun saqlanadi; mijoz 📱 → "Raqamni shu telefondan o'chirish" bilan o'chiradi. Tasdiqlangan mijozlar ro'yxati
-serverda (`pos_customer_phones`) - keyingi qadamlarda (profil, bonus) ishlatiladi; xodim qurilmalariga kelmaydi.
+serverda (`pos_customer_phones`) - mijoz ilovasida (profil, bonus, tarix) ishlatiladi; xodim qurilmalariga kelmaydi.
 
-## 8. Pilot oldidan tekshiruv ro'yxati
+## 8. Mijoz ilovasi (`app.sql`)
+
+Mijoz telefonidagi alohida ilova: **`<sayt manzili>/?app=1`** (stolga bog'lanmagan). Unda: bosh sahifa (ish vaqti,
+ommabop taomlar), menyu va taom sahifasi, savat, **olib ketish buyurtmasi** (olib ketish vaqti bilan), buyurtma holati
+(tasdiqlanmoqda → tayyorlanmoqda → tayyor), **profil va bonus**, buyurtmalar tarixi, **stol bron qilish**, joylashuv
+(manzil, xarita, kafegacha masofa). Stoldagi QR-menyu (`?table=...`) avvalgidek ishlaydi, unga tegilmagan.
+
+**Himoya:** buyurtma va bron **faqat Telegram orqali tasdiqlangan raqam bilan** (7-bo'lim: bot ulangan bo'lishi
+kerak) va admin yoqmaguncha o'chiq. Narx serverda hisoblanadi. Har bir buyurtma va bronni xodim tasdiqlaydi.
+Xodim ekranida mijozning faqat ismi va yashirin raqami (`+998 90 *** ** 67`); to'liq raqamni faqat kassir yoki
+"Kassa" huquqli admin oladi (bonus yozish va bron uchun qo'ng'iroq). Cheklov: bitta raqamdan tasdiqlanmagan
+buyurtma 2 ta, faol bron 3 ta.
+
+### 8.1. SQL
+
+1. Avval **yangilangan** [`supabase/phone.sql`](supabase/phone.sql) → **Run** (mijozga tasodifiy belgi `ref`
+   qo'shiladi; ma'lumot o'chmaydi).
+2. Yangilangan [`supabase/qr.sql`](supabase/qr.sql) → **Run** (ilova buyurtmalari stol cheklovlariga kirmaydi).
+3. [`supabase/app.sql`](supabase/app.sql) → **Run** ("Success. No rows returned").
+   "Avval supabase/phone.sql..." yoki "Avval supabase/security.sql..." xatosi chiqsa - o'sha faylni ishga tushirib,
+   `app.sql` ni qayta **Run** qiling.
+
+### 8.2. Yoqish va kafe ma'lumoti
+
+1. Dasturda: **Boshqaruv → Tizim Sozlamalari → "📲 Mijoz ilovasi"**. Yuqorida yashil
+   **"✅ Server tayyor: supabase/app.sql ishga tushirilgan"** chiqishi kerak.
+2. **🛍️ Ilova orqali olib ketish buyurtmasi** va **📅 Stol bron qilish** ni yoqing (✓ yashil).
+3. Manzil, mo'ljal, kafe telefoni, ish vaqti (ochiladi / yopiladi) va xaritadagi joylashuvni kiriting (kafe ichida
+   **📍 Hozirgi joylashuv**). Ixtiyoriy: "Buyurtma masofasi" - masalan, faqat kafedan 10 km ichidan.
+4. **💾 Saqlash**. Ilova havolasini **📋 Nusxalash** yoki **🔳 QR kod** bilan Instagram / Telegram kanalga, vitrinaga
+   joylang.
+
+### 8.3. Sinab ko'rish
+
+1. Telefonda havolani oching → "Bosh sahifa": kafe nomi, "● Hozir ochiq", ommabop taomlar.
+2. Menyu → taom → **Savatga qo'shish** → Savat → **📱 Raqamni tasdiqlash** (Telegram) → **Buyurtma berish**.
+3. Ofitsiant/kassa ekranida **"📲 Ilova: olib ketish • 🕒 olib ketadi: 18:30"** kartasi chiqadi → **✅ Qabul qilish**:
+   "Olib ketish #N" cheki oshxonaga tushadi. Telefonda "Buyurtmalar" bo'limida holat o'zgaradi.
+4. Kassada shu chek tanlansa: "✅ Tasdiqlangan mijoz ... - bonus shu mijozga yoziladi" (raqam o'zi yoziladi).
+5. Ilovada **📅 Stol bron qilish** → sana, vaqt, mehmonlar → yuboring. Xodim ekranida **"📲 Ilovadan yangi bron"**
+   → stol tanlab **✅ Tasdiqlash**. Bugungi bron ofitsiantning stollar xaritasida ham ko'rinadi.
+
+## 9. Pilot oldidan tekshiruv ro'yxati
 
 - [ ] Admin va barcha xodimlarning PIN kodlari almashtirilgan ("Xodimlar va Parollar")
 - [ ] Menyu, narxlar, stollar va kategoriyalar kiritilgan
@@ -250,6 +293,7 @@ serverda (`pos_customer_phones`) - keyingi qadamlarda (profil, bonus) ishlatilad
 - [ ] "🛡️ QR-buyurtma himoyasi": kafe joylashuvi kiritilgan, "Faqat kafe ichidan" yoqilgan (ixtiyoriy)
 - [ ] Har bir qurilma ulangan, sarlavhada `☁️ Bulut` belgisi ko'rinadi
 - [ ] (Ixtiyoriy) Mijoz telefoni tasdig'i: 7-bo'lim bo'yicha bot ulangan, telefondan raqam tasdiqlandi
+- [ ] (Ixtiyoriy) Mijoz ilovasi: 8-bo'lim bo'yicha `app.sql` ishga tushirilgan, telefondan sinov buyurtmasi va bron qilindi
 - [ ] `supabase/security.sql` ishga tushirilgan; "📱 Qurilmalar" da barcha qurilmalar 🟢 va nomlangan; yangi
   qurilma (masalan, boshqa brauzer) ulanganda tasdiqlash oynasi chiqdi
 - [ ] Sinov: ofitsiant planshetidan buyurtma → oshxona ekranida chiqdi → kassada to'landi

@@ -42,7 +42,7 @@ create index if not exists pos_phone_sessions_expires_idx on public.pos_phone_se
 create index if not exists pos_phone_sessions_created_idx on public.pos_phone_sessions (created_at);
 create index if not exists pos_phone_sessions_tg_idx on public.pos_phone_sessions (tg_user_id, bound_at);
 
--- 2) Tasdiqlangan mijozlar ro'yxati (keyingi qadamlar uchun: profil, bonus, tarix)
+-- 2) Tasdiqlangan mijozlar ro'yxati (mijoz ilovasi: profil, bonus, tarix - supabase/app.sql)
 create table if not exists public.pos_customer_phones (
   phone             text        primary key,
   tg_user_id        bigint,
@@ -50,8 +50,16 @@ create table if not exists public.pos_customer_phones (
   username          text,
   first_verified_at timestamptz not null default now(),
   last_verified_at  timestamptz not null default now(),
-  verify_count      int         not null default 1
+  verify_count      int         not null default 1,
+  -- Tasodifiy belgi (raqamdan hosil qilinmaydi): QR so'rovi va bronda xodimga raqam o'rniga shu boradi.
+  -- Mijoz tarixini topish va kassada bonus uchun raqamni olish (faqat kassir) shu orqali (app.sql)
+  ref               text        default replace(gen_random_uuid()::text, '-', '')
 );
+-- Eski bazada ustun yo'q bo'lsa qo'shiladi va to'ldiriladi
+alter table public.pos_customer_phones add column if not exists ref text;
+alter table public.pos_customer_phones alter column ref set default replace(gen_random_uuid()::text, '-', '');
+update public.pos_customer_phones set ref = default where ref is null;
+create unique index if not exists pos_customer_phones_ref_idx on public.pos_customer_phones (ref);
 
 -- 3) Bot ma'lumoti (Edge Function "?setup=1" yozadi): faqat foydalanuvchi nomi, token emas
 create table if not exists public.pos_tg_bot (
@@ -204,7 +212,7 @@ end;
 $$;
 
 -- 8) QR-buyurtmaga mijoz belgisi (qr.sql -> qr_submit_order chaqiradi). p_ctx: { cs: id, cst: secret }.
---    Xodim qurilmalariga faqat ism va yashirin raqam boradi (to'liq raqam emas).
+--    Xodim qurilmalariga faqat ism, yashirin raqam va ref (tasodifiy belgi) boradi (to'liq raqam emas).
 create or replace function public.cust_phone_of_ctx(p_ctx jsonb)
 returns jsonb
 language plpgsql stable security definer set search_path = public
@@ -214,6 +222,7 @@ declare
   v_secret text;
   v_phone  text;
   v_name   text;
+  v_ref    text;
 begin
   if p_ctx is null or jsonb_typeof(p_ctx) <> 'object' then
     return null;
@@ -223,12 +232,15 @@ begin
   if coalesce(v_id, '') !~ '^[0-9a-f]{32}$' or coalesce(v_secret, '') !~ '^[0-9a-f]{64}$' then
     return null;
   end if;
-  select phone, first_name into v_phone, v_name from pos_phone_sessions
-   where id = v_id and secret_hash = cust_secret_hash(v_secret) and status = 'verified' and expires_at > now();
+  select s.phone, s.first_name, c.ref into v_phone, v_name, v_ref
+    from pos_phone_sessions s
+    left join pos_customer_phones c on c.phone = s.phone
+   where s.id = v_id and s.secret_hash = cust_secret_hash(v_secret) and s.status = 'verified' and s.expires_at > now();
   if v_phone is null then
     return null;
   end if;
-  return jsonb_build_object('name', left(coalesce(v_name, ''), 64), 'phoneMasked', cust_phone_mask(v_phone), 'verified', 'telegram');
+  return jsonb_build_object('name', left(coalesce(v_name, ''), 64), 'phoneMasked', cust_phone_mask(v_phone), 'verified', 'telegram')
+         || case when coalesce(v_ref, '') <> '' then jsonb_build_object('ref', v_ref) else '{}'::jsonb end;
 end;
 $$;
 

@@ -1,9 +1,11 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import useSticky from '../hooks/useSticky';
 import CashierOrderList from './CashierOrderList';
 import CashierReceipt from './CashierReceipt';
 import CashierPaymentControls from './CashierPaymentControls';
 import { calcOrderTotals } from '../utils/orderTotals';
+import { getCustomerTierInfo } from '../utils/customerTier';
+import { callRpc } from '../sync/engine';
 import { PROMOS_KEY, applyPromoCode, checkPromo, orderPromoRecord, promoList, promoSummary } from '../utils/promo';
 import { getOrderType } from '../utils/orderType';
 import { CLOSED_ORDER_STATUSES, KITCHEN_ORDER_STATUSES, ORDER_STATUS, PAYMENT_METHOD, isDeliveryOrder } from '../constants/orderStatus';
@@ -42,16 +44,7 @@ const DEFAULT_CUSTOMERS = [
   }
 ];
 
-const getCustomerTierInfo = (totalSpent = 0) => {
-  const spent = Number(totalSpent) || 0;
-  if (spent >= 3000000) {
-    return { tierName: '🥇 Oltin VIP', percent: 10, badgeClass: 'bg-amber-100 text-amber-800 border-amber-300' };
-  }
-  if (spent >= 1000000) {
-    return { tierName: '🥈 Kumush', percent: 7, badgeClass: 'bg-slate-200 text-slate-800 border-slate-300' };
-  }
-  return { tierName: '🥉 Standart', percent: 5, badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300' };
-};
+// Mijoz darajasi va keshbek foizi: src/utils/customerTier.ts (mijoz ilovasi profili ham shundan)
 
 const cleanPhoneDigits = (str) => String(str || '').replace(/\D/g, '');
 
@@ -434,7 +427,31 @@ export default function CashierMode({
     setUseBonusAmount('');
   };
 
+  // Mijoz ilovasi / QR-menyu: raqami Telegram orqali tasdiqlangan mijoz (chekda qrCustomer: ism, yashirin raqam, ref).
+  // To'liq raqam serverdan (supabase/app.sql -> app_customer_phone: faqat kassir yoki "Kassa" huquqli admin):
+  // bonus shu mijozning kartasiga yoziladi. Kassadagi kartaning raqami boshqacha yozilgan bo'lsa ham (oxirgi 9 raqam)
+  const selectingRef = useRef(null);
+  const prefillVerifiedCustomer = (order) => {
+    const ref = order?.qrCustomer?.ref;
+    if (!ref || typeof ref !== 'string') return;
+    const orderId = String(order.id);
+    selectingRef.current = orderId;
+    callRpc('app_customer_phone', { p_ref: ref })
+      .then(res => {
+        if (!res?.ok || !res.phone || selectingRef.current !== orderId) return;
+        const last9 = cleanPhoneDigits(res.phone).slice(-9);
+        const known = last9.length === 9 ? safeCustomers.find(c => cleanPhoneDigits(c?.phone).slice(-9) === last9) : null;
+        setCustomerPhone(prev => (prev.trim() ? prev : String(known?.phone || res.phone)));
+        setCustomerName(prev => (prev.trim() ? prev : String(known?.name || order.qrCustomer.name || res.name || '')));
+        notify(`✅ Tasdiqlangan mijoz: ${known?.name || order.qrCustomer.name || 'mijoz'} (${order.qrCustomer.phoneMasked || ''}) - bonus shu mijozga yoziladi`);
+      })
+      .catch(() => {
+        // internet yo'q yoki huquq yo'q: kassir raqamni o'zi yozadi
+      });
+  };
+
   const handleSelectOrder = (order) => {
+    selectingRef.current = null;
     if (!order) {
       setSelectedOrderId(null);
       resetPaymentControls();
@@ -445,6 +462,8 @@ export default function CashierMode({
     const phone = order.customerPhone || order.delivery?.phone;
     if (phone) {
       setCustomerPhone(phone);
+    } else if (order.qrCustomer?.ref) {
+      prefillVerifiedCustomer(order);
     }
     if (order.delivery?.customerName) {
       setCustomerName(order.delivery.customerName);

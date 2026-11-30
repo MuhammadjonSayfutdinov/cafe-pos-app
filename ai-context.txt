@@ -120,6 +120,21 @@ haqiqatan ishlaydi (PROGRESS.md, 3-bosqich).
     Bot tokenini dasturga, KV ga yoki qurilmaga YOZMANG: faqat Edge Function siri TELEGRAM_BOT_TOKEN. Xodim qurilmasiga mijozning
     to'liq raqamini bermang (QR so'rovida faqat customer: { name, phoneMasked, verified }). Tasdiqlangan mijozni server
     tomonda aniqlash: cust_phone_of_ctx(p_ctx) (ctx: cs, cst). SQL sinovi: scripts/sql-test/phone-test.sql.
+12m. Mijoz ilovasi (6-bosqich, 3-qadam, 2-qism): <sayt>/?app=1 -> src/app/CustomerApp.jsx (main.jsx; ?table= ustun).
+    Sahifalar hash bilan (#/menu, #/dish/<id>, #/cart, #/orders, #/profile, #/booking, #/location), har biri
+    src/app/*Screen.jsx, umumiy ko'rinish AppUi.jsx (doim to'q). Mantiq - src/app/appLogic.ts (savat, olib ketish vaqti,
+    bron kunlari/soatlari, masofa, xarita havolasi faqat raqamdan, buyurtma bosqichi, tarix), kafe vaqti (Toshkent,
+    UTC+5) - src/utils/cafeTime.ts, bron - src/utils/bookings.ts, bonus darajasi - src/utils/customerTier.ts (kassa ham),
+    admin sozlamasi - src/app/appSettings.ts + CustomerAppSection.jsx. API - src/app/appApi.js (qrApi.createPublicRpc).
+    Server - supabase/app.sql (phone.sql va security.sql dan keyin): app_* funksiyalar; buyurtma va bron FAQAT
+    tasdiqlangan raqam bilan (ctx cs/cst), admin yoqmaguncha o'chiq, narx serverda (app_price_items), cheklovlar raqam
+    bo'yicha. Ilova buyurtmasi = pos_qr_requests (source 'app', table 'Olib ketish', pickup), xodim QrRequestsPanel da
+    qabul qiladi (App.handleQrRequest -> chekka orderType, appOrder, qrCustomer). Mijozni xodim qurilmasida raqam
+    o'rniga customer.ref (tasodifiy, pos_customer_phones.ref) aniqlaydi; to'liq raqam - faqat app_customer_phone
+    (kassir / "Kassa" huquqli admin; CashierMode bonus uchun o'zi to'ldiradi). Bronni xodim BookingsPanel.jsx da
+    tasdiqlaydi (applyBookingAction - eng so'nggi holatga), bugungisi stol bilan pos_reservations ga ham yoziladi.
+    Stoldagi QR-menyuga (PublicQrApp, CustomerQRView) tegmang: ilova alohida. Tekshiruv: npm run test:app,
+    SQL - scripts/sql-test/app-test.sql. Fake server: scripts/fake-sync-server.mjs (app_* rpc).
 12i. Tekshiruvlar: Vitest (vitest.config.js), fayllar tests/*.test.js, mantiq modullarini import qiladi
     (src/utils, src/sync, src/qr; brauzer kerak emas). Yangi util/mantiq yozsangiz tekshiruv qo'shing.
     Ishga tushirish: npm test (hammasi), npm run test:watch, npm run test:kitchen va h.k.
@@ -173,6 +188,14 @@ Mijoz (QR):
   src/qr/phoneVerify.ts, usePhoneVerification.js, PhoneVerifyModal.jsx  telefonni Telegram bot orqali tasdiqlash
                                      (supabase/phone.sql, supabase/functions/telegram-bot; npm run test:phone)
   CustomerBotSection                 Admin -> Sozlamalar: "📱 Mijoz telefonini tasdiqlash" (holat, "Botni ulash / tekshirish")
+
+Mijoz ilovasi (?app=1, supabase/app.sql):
+  src/app/CustomerApp.jsx            ildiz: ma'lumot, hash sahifalar, pastki menyu, telefon tasdig'i, jonli holat
+  src/app/{Home,Menu,Dish,Cart,Orders,Profile,Booking,Location}Screen.jsx, AppUi.jsx   sahifalar
+  src/app/appLogic.ts, appSettings.ts, appApi.js   mantiq, admin sozlamasi, API (npm run test:app)
+  CustomerAppSection                 Admin -> Sozlamalar: "📲 Mijoz ilovasi" (yoqish, manzil, ish vaqti, havola + QR)
+  BookingsPanel                      xodim ekrani tepasida: ilovadan bronlar (tasdiqlash, stol, keldi/kelmadi)
+  utils/bookings.ts, cafeTime.ts, customerTier.ts   bron, kafe vaqti, bonus darajasi
   src/qr/tableKey.js, useQrTableKey.js  stol kaliti (k) va "faqat kafe ichidan" sozlamasi
   QrSecuritySection                  Admin -> Sozlamalar: QR himoyasi (joylashuv, kalitni yangilash)
   WaiterCallsPanel                   mijoz chaqiruvlari (pos_calls) xodim ekranining tepasida
@@ -254,9 +277,18 @@ pos_qr_requests   mijoz telefonidan so'rovlar: { id, table, items, subTotal, sta
                   ('pending'|'accepted'|'rejected'), keyOk, geoChecked, orderId (qabul qilingach),
                   lineIds (qabul qilingach: items tartibida chekdagi qator kalitlari - telefon har taomni
                   alohida ko'radi: tayyor, berildi, oshxona rad etdi; src/qr/customerLines.ts),
-                  customer? { name, phoneMasked: '+998 90 *** ** 67', verified: 'telegram' } - mijoz raqami Telegram
-                  bot orqali tasdiqlangan (supabase/phone.sql); to'liq raqam xodimga bormaydi }
-Mijoz telefonida (QR sahifa, sinxronlanmaydi): qr_customer_phone - { id, secret, status, bot, phone, name, ... }
+                  customer? { name, phoneMasked: '+998 90 *** ** 67', verified: 'telegram', ref } - mijoz raqami Telegram
+                  bot orqali tasdiqlangan (supabase/phone.sql); to'liq raqam xodimga bormaydi, ref - tasodifiy belgi,
+                  source? 'app' - mijoz ilovasidan olib ketish (table 'Olib ketish', orderType 'takeaway',
+                  pickup { asap, at, time: 'HH:MM' }) }
+pos_bookings      mijoz ilovasidan stol bronlari (to'plam, bulut; supabase/app.sql -> app_book): { id, date 'YYYY-MM-DD',
+                  time 'HH:MM', at (ms), guests, note, status ('pending'|'confirmed'|'rejected'|'cancelled'|'arrived'|
+                  'no_show'), customer { name, phoneMasked, verified, ref }, table?, reply? (mijozga sabab), handledBy,
+                  handledAt, cancelledBy ('customer'|'staff') } (src/utils/bookings.ts)
+pos_app_settings  mijoz ilovasi: { orders, bookings, radiusKm, bookingDays, maxGuests, prepMinutes } (src/app/appSettings.ts)
+pos_cafe_info     kafe ma'lumoti ilova uchun: { address, landmark, phone, about, hoursFrom, hoursTo, lat, lng }
+Mijoz telefonida (QR sahifa va ilova, sinxronlanmaydi): app_cart - ilova savati;
+                  qr_customer_phone - { id, secret, status, bot, phone, name, ... }
                   (src/qr/phoneVerify.ts). Serverda (qurilmalarga kelmaydi): pos_phone_sessions, pos_customer_phones,
                   pos_tg_bot (supabase/phone.sql).
 
@@ -290,6 +322,8 @@ pos_orders (buyurtma):
     _rev, _revs - sinxron versiya belgisi (src/sync/engine.js qo'yadi, src/sync/mergeOrder.ts):
     ikki qurilma bir chekni bir vaqtda o'zgartirsa birlashtirish uchun. Qo'lda yozmang va o'chirmang.
   Buyurtma turi: orderType 'dine_in' | 'takeaway' | 'delivery' (yangi cheklarda; o'qish - getOrderType).
+  QR/ilova so'rovidan (App.handleQrRequest): qrCustomer { name, phoneMasked, ref } - tasdiqlangan mijoz (kassa bonusni
+    shu mijozga yozadi: app_customer_phone), appOrder { requestId, pickupAsap, pickupAt, pickupTime, note } - ilova buyurtmasi.
   Promo-kod (to'lovda): promo { id, code, kind, title, type, value, amount }, manualDiscount (qo'lda chegirma);
     discountAmount = jami chegirma (promo + qo'lda), hisobotlar shuni o'qiydi.
   Olib ketish: table har doim 'Olib ketish' (TAKEAWAY_TABLE), takeawayNo - kunlik raqam ("Olib ketish #3",
@@ -357,6 +391,9 @@ pos_calls: [{ id, table, time, createdAt, source?: 'qr', keyOk? }]
   ekrani (kirish oynasi -> QR-Menyu) faqat bo'sh stolni ochadi. "Faqat kafe
   ichidan" yoqilsa, buyurtma va chaqiruv telefon joylashuvi bilan. Tekshiruv
   serverda: supabase/qr.sql -> qr_access. "Olib ketish" hech qachon band emas.
+- Mijoz ilovasi (?app=1): olib ketish buyurtmasi va stol bron - faqat Telegram orqali tasdiqlangan raqam bilan va
+  admin yoqqan bo'lsa (pos_app_settings); har birini xodim tasdiqlaydi. Ish vaqtidan tashqari buyurtma yo'q,
+  ixtiyoriy masofa cheklovi (radiusKm). To'lov kassada; bonus kassada shu mijozga yoziladi (qrCustomer.ref).
 
 ---------------------------------------------------------------------------
 6. MA'LUM MUAMMOLAR

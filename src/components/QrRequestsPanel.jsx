@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { CLOSED_ORDER_STATUSES, TAKEAWAY_TABLE } from '../constants/orderStatus';
 
-// Mijoz telefonidan kelgan QR-buyurtma so'rovlari (supabase/qr.sql -> pos_qr_requests).
-// Ofitsiant/kassir/admin ekranida chiqadi: "Qabul qilish" -> buyurtma oshxonaga tushadi.
+// Mijoz telefonidan kelgan QR-buyurtma so'rovlari (supabase/qr.sql -> pos_qr_requests) va mijoz ilovasidan
+// olib ketish buyurtmalari (supabase/app.sql, source 'app'). Ofitsiant/kassir/admin ekranida chiqadi:
+// "Qabul qilish" -> buyurtma oshxonaga tushadi.
 
 const beep = () => {
   try {
@@ -49,16 +50,30 @@ export default function QrRequestsPanel({ requests, orders, onAccept, onReject }
       {pending.map(req => {
         const items = Array.isArray(req.items) ? req.items : [];
         const total = Number(req.subTotal || 0);
+        // Mijoz ilovasidan (supabase/app.sql): olib ketish, raqam doim tasdiqlangan, olib ketish vaqti bilan
+        const isApp = req.source === 'app';
+        const pickup = req.pickup && typeof req.pickup === 'object' ? req.pickup : {};
+        const isTakeaway = req.table === TAKEAWAY_TABLE;
         return (
           <div
             key={req.id}
             className="p-4 rounded-2xl bg-sky-50 dark:bg-sky-900/30 border-2 border-sky-300 dark:border-sky-700 flex flex-col md:flex-row md:items-center gap-3"
           >
             <div className="flex-1 min-w-0">
-              <p className="font-black text-sky-900 dark:text-sky-100">
-                📱 QR-buyurtma: {req.table}
-                <span className="ml-2 text-xs font-bold text-sky-700 dark:text-sky-300">{req.time}</span>
-              </p>
+              {isApp ? (
+                <p className="font-black text-sky-900 dark:text-sky-100" data-testid="qr-request-app">
+                  📲 Ilova: olib ketish
+                  <span className="ml-2 text-xs font-bold text-sky-700 dark:text-sky-300">{req.time}</span>
+                  <span className="ml-2 text-xs font-black text-violet-700 dark:text-violet-300">
+                    🕒 {pickup.asap !== false ? 'imkon qadar tez' : `olib ketadi: ${String(pickup.time || '')}`}
+                  </span>
+                </p>
+              ) : (
+                <p className="font-black text-sky-900 dark:text-sky-100">
+                  📱 QR-buyurtma: {req.table}
+                  <span className="ml-2 text-xs font-bold text-sky-700 dark:text-sky-300">{req.time}</span>
+                </p>
+              )}
               <p className="text-sm font-bold text-gray-700 dark:text-gray-200 break-words">
                 {items.map(it => `${it.name} ×${it.quantity}`).join(', ')}
               </p>
@@ -68,9 +83,13 @@ export default function QrRequestsPanel({ requests, orders, onAccept, onReject }
               </p>
               {/* Ofitsiant qaror qilishi uchun: stol bandmi, mijoz QR stikerni skaner qilganmi */}
               <p className="text-[11px] font-black mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
-                <span className={busyTables.has(String(req.table)) ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'}>
-                  {busyTables.has(String(req.table)) ? "🍽️ Stol band: ochiq chekka qo'shiladi" : "🪑 Stol bo'sh: yangi chek ochiladi"}
-                </span>
+                {isTakeaway ? (
+                  <span className="text-emerald-700 dark:text-emerald-300">🛍️ Olib ketish: yangi chek ochiladi</span>
+                ) : (
+                  <span className={busyTables.has(String(req.table)) ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'}>
+                    {busyTables.has(String(req.table)) ? "🍽️ Stol band: ochiq chekka qo'shiladi" : "🪑 Stol bo'sh: yangi chek ochiladi"}
+                  </span>
+                )}
                 {req.keyOk === true && <span className="text-emerald-700 dark:text-emerald-300">🔐 Stoldagi QR skaner qilingan</span>}
                 {req.keyOk === false && <span className="text-red-600 dark:text-red-300">⚠️ Eski yoki qo'lda yozilgan havola: stolda mijoz borligini tekshiring</span>}
                 {req.geoChecked && <span className="text-emerald-700 dark:text-emerald-300">📍 Kafe ichidan</span>}

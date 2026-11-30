@@ -5,7 +5,8 @@ import { formatPhone, telegramStartLink } from './phoneVerify';
 // QR sahifa: "📱 Raqamni tasdiqlash" oynasi (mijoz uslubi: doim to'q). Holat - usePhoneVerification.
 // Telegram havolasi oddiy <a> tugma: bosilganda brauzer uni darhol ochadi (oldindan token olinadi,
 // aks holda telefon "qalqib chiquvchi oyna" deb to'sib qo'yadi). Kompyuterda - QR kod (telefon bilan skaner).
-export default function PhoneVerifyModal({ verification, onClose }) {
+// noTelegramHint - Telegram'i yo'q mijozga matn (mijoz ilovasida buyurtma faqat tasdiqlangan raqam bilan)
+export default function PhoneVerifyModal({ verification, onClose, noTelegramHint = "Telegram yo'q bo'lsa - tasdiqsiz ham buyurtma bera olasiz." }) {
   const { session, starting, error, expired, start, forget, cancel } = verification;
   const [confirmForget, setConfirmForget] = useState(false);
 
@@ -180,7 +181,7 @@ export default function PhoneVerifyModal({ verification, onClose }) {
 
               <p className="text-[11px] text-zinc-500 leading-relaxed">
                 Raqamni Telegram o'zi tasdiqlaydi, kod yozish shart emas. Raqamingiz faqat shu kafe uchun saqlanadi.
-                Telegram yo'q bo'lsa - tasdiqsiz ham buyurtma bera olasiz.
+                {noTelegramHint ? ` ${noTelegramHint}` : ''}
               </p>
 
               <button

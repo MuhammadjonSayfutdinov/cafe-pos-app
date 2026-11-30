@@ -7,6 +7,7 @@ import AdminSyncSection from './AdminSyncSection';
 import QrStickerSheet from './QrStickerSheet';
 import QrSecuritySection from './QrSecuritySection';
 import CustomerBotSection from './CustomerBotSection';
+import CustomerAppSection from './CustomerAppSection';
 import { VALID_ROLES } from '../constants/roles';
 import { copyPinFrom, migrateUserPins, stripPin } from '../utils/pinHash';
 import { keepTwoFactorFrom, stripTwoFactor } from '../utils/twoFactor';
@@ -761,6 +762,9 @@ export default function AdminSettingsTab({
 
       {/* MIJOZ TELEFONI: kafening Telegram boti orqali tasdiqlash (supabase/phone.sql, Edge Function) */}
       <CustomerBotSection />
+
+      {/* MIJOZ ILOVASI: menyu, olib ketish, stol bron, bonus (supabase/app.sql, src/app/) */}
+      <CustomerAppSection addAuditLog={addAuditLog} />
 
       {/* BULUT SINXRONLASH */}
       <AdminSyncSection />

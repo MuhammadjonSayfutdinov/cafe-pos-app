@@ -23,7 +23,8 @@ export const RECORD_COLLECTIONS: Readonly<Record<string, RecordPlacement>> = Obj
   pos_calls: 'append',
   pos_qr_requests: 'prepend', // mijoz telefonidan QR-buyurtma so'rovlari (supabase/qr.sql)
   pos_shifts: 'prepend', // kassa smenalari va Z-hisobotlar
-  pos_promos: 'prepend' // promo-kodlar va kuponlar (src/utils/promo.ts; yozish - "Tizim sozlamalari" huquqi)
+  pos_promos: 'prepend', // promo-kodlar va kuponlar (src/utils/promo.ts; yozish - "Tizim sozlamalari" huquqi)
+  pos_bookings: 'prepend' // mijoz ilovasidan stol bron so'rovlari (supabase/app.sql, src/utils/bookings.ts)
 });
 
 export const KV_KEYS: readonly string[] = Object.freeze([
@@ -43,7 +44,9 @@ export const KV_KEYS: readonly string[] = Object.freeze([
   'pos_delivery_fee', // yetkazish narxi (standart)
   'pos_qr_base_url', // stol QR kodi ochadigan sayt manzili (src/qr/tableQrUrl.js)
   'pos_qr_secret', // stol QR kalitlari siri (src/qr/tableKey.js); mijozga ko'rinmaydi
-  'pos_qr_geofence' // "faqat kafe ichidan" buyurtma: kafe joylashuvi va radius (src/qr/tableKey.js)
+  'pos_qr_geofence', // "faqat kafe ichidan" buyurtma: kafe joylashuvi va radius (src/qr/tableKey.js)
+  'pos_app_settings', // mijoz ilovasi: buyurtma/bron yoqilganmi, radius, bron kunlari (supabase/app.sql -> app_settings)
+  'pos_cafe_info' // kafe manzili, telefoni, ish vaqti, joylashuvi (mijoz ilovasi, supabase/app.sql -> app_info)
 ]);
 
 export const isRecordCollection = (key: string): boolean => Object.prototype.hasOwnProperty.call(RECORD_COLLECTIONS, key);

@@ -5,6 +5,7 @@ import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import NotificationHost from "./components/NotificationHost.jsx";
 import SyncGate from "./components/SyncGate.jsx";
 import PublicQrApp from "./qr/PublicQrApp.jsx";
+import CustomerApp from "./app/CustomerApp.jsx";
 import { setupSync } from "./sync/index.js";
 import { runMigrations } from "./utils/migrate.js";
 import { registerServiceWorker } from "./pwa/register.js";
@@ -12,9 +13,18 @@ import { startUpdateChecks } from "./pwa/update.js";
 import UpdateBanner from "./components/UpdateBanner.jsx";
 import "./index.css";
 
-const isQrPage = new URLSearchParams(window.location.search).has("table");
+const pageParams = new URLSearchParams(window.location.search);
+const isQrPage = pageParams.has("table");
+// Mijoz ilovasi: ?app=1 (src/app/CustomerApp.jsx, supabase/app.sql). Stol QR havolasi (?table=) ustun
+const isAppPage = !isQrPage && pageParams.has("app");
+const isCustomerPage = isQrPage || isAppPage;
 
-if (!isQrPage) {
+if (isAppPage) {
+  // Telefon ekraniga o'rnatilsa ilova o'zi ochilsin (xodimlar dasturi emas)
+  document.querySelector('link[rel="manifest"]')?.setAttribute("href", "/manifest-app.webmanifest");
+}
+
+if (!isCustomerPage) {
   // Eski ma'lumotlarni yangi sxemaga keltirish (ilova chizilishidan oldin)
   runMigrations();
   // Bulut sinxronlash (.env.local da Supabase sozlangan bo'lsa)
@@ -24,7 +34,7 @@ if (!isQrPage) {
 // Oflayn ishlash, planshetga o'rnatish va yangi versiyaga avtomatik o'tish (faqat production build'da)
 if (import.meta.env.PROD) {
   registerServiceWorker();
-  startUpdateChecks({ mode: isQrPage ? "customer" : "staff" });
+  startUpdateChecks({ mode: isCustomerPage ? "customer" : "staff" });
 }
 
 // Mijoz telefonidagi QR-menyu: ?table=3-Stol&k=<stol kaliti> (kirishsiz, alohida kichik ilova)
@@ -38,6 +48,15 @@ if (qrTable) {
     <StrictMode>
       <ErrorBoundary>
         <PublicQrApp table={qrTable} tableKey={qrKey} />
+      </ErrorBoundary>
+      <NotificationHost />
+    </StrictMode>
+  );
+} else if (isAppPage) {
+  root.render(
+    <StrictMode>
+      <ErrorBoundary>
+        <CustomerApp />
       </ErrorBoundary>
       <NotificationHost />
     </StrictMode>

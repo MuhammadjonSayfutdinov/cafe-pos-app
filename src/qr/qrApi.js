@@ -21,7 +21,9 @@ export const isQrBackendConfigured = () => {
   return Boolean((env.MODE === 'e2e' && env.VITE_FAKE_SYNC_URL) || (env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY));
 };
 
-export async function createQrApi() {
+// Kirishsiz (mijoz) server chaqiruvi: call(fn, args) -> javob; xato - error.message va error.hint.
+// Bulut sozlanmagan bo'lsa null. QR sahifa (createQrApi) va mijoz ilovasi (src/app/appApi.js) ishlatadi
+export async function createPublicRpc() {
   const env = import.meta.env;
   let call;
 
@@ -58,6 +60,23 @@ export async function createQrApi() {
   } else {
     return null; // bulut sozlanmagan: QR orqali buyurtma ishlamaydi
   }
+  return call;
+}
+
+/** Xatoni mijozga tushunarli matnga o'tkazadi (hint saqlanadi) */
+export const wrapPublic = (fn) => async (...a) => {
+  try {
+    return await fn(...a);
+  } catch (e) {
+    const err = new Error(friendlyError(e));
+    err.hint = e?.hint || '';
+    throw err;
+  }
+};
+
+export async function createQrApi() {
+  const call = await createPublicRpc();
+  if (!call) return null;
 
   // supabase/qr.sql hali yangilanmagan bo'lsa (eski funksiyalarda p_ctx parametri yo'q), eski usulda
   // qayta chaqiramiz: QR sahifa ishlashda davom etadi, himoya esa SQL yangilangach ishlaydi.
@@ -74,15 +93,7 @@ export async function createQrApi() {
     }
   };
 
-  const wrap = (fn) => async (...a) => {
-    try {
-      return await fn(...a);
-    } catch (e) {
-      const err = new Error(friendlyError(e));
-      err.hint = e?.hint || '';
-      throw err;
-    }
-  };
+  const wrap = wrapPublic;
 
   return {
     getMenu: wrap((table, ctx = {}) => callCompat('qr_menu', { p_table: table, p_ctx: ctx })),

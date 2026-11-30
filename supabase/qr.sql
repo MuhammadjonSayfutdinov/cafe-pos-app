@@ -252,8 +252,11 @@ begin
     raise exception 'Savat noto''g''ri (1 dan 30 tagacha taom)';
   end if;
 
+  -- Mijoz ilovasining olib ketish buyurtmalari (supabase/app.sql, source 'app') stol cheklovlariga kirmaydi:
+  -- ularning o'z cheklovi bor (raqam bo'yicha). Umumiy daqiqalik cheklov hammaga bitta
   select count(*) into v_recent from pos_records
    where collection = 'pos_qr_requests' and data ->> 'table' = p_table
+     and coalesce(data ->> 'source', '') <> 'app'
      and created_at > now() - interval '1 minute';
   if v_recent >= 3 then
     raise exception 'Juda ko''p so''rov. Bir daqiqadan keyin qayta urinib ko''ring';
@@ -265,6 +268,7 @@ begin
   end if;
   select count(*) into v_recent from pos_records
    where collection = 'pos_qr_requests' and not deleted and data ->> 'table' = p_table
+     and coalesce(data ->> 'source', '') <> 'app'
      and data ->> 'status' = 'pending' and created_at > now() - interval '3 hours';
   if v_recent >= 3 then
     raise exception 'Oldingi buyurtmalaringiz hali tasdiqlanmadi. Ofitsiant ko''rib chiqishini kuting';
