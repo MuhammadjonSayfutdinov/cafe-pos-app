@@ -35,9 +35,10 @@ haqiqatan ishlaydi (PROGRESS.md, 3-bosqich).
    O'qishda eski nomlarni qo'llab-quvvatlang (eski ma'lumotlar buzilmasin).
 7. Sanani matn sifatida solishtirmang (toLocaleDateString() bilan ==).
    Vaqt filtri uchun createdAt (millisekund) dan foydalaning.
-8. Pulni butun so'mda hisoblang. Jami summani qo'lda qayta yozmang: yagona
-   hisob funksiyasi (src/utils/orderTotals.ts -> calcOrderTotals) bo'lsa,
-   shundan foydalaning; hali yo'q bo'lsa, uni yarating.
+8. Pulni butun so'mda hisoblang. Jami summani qo'lda qayta yozmang (price * qty ni
+   reduce qilmang): yagona hisob src/utils/orderTotals.ts -> calcOrderTotals
+   (taomlar -> xizmat haqi -> promo-kod -> qo'lda chegirma (so'm yoki discountPercent) ->
+   bonus). Chek (pechat) uchun: receiptTotals (saqlangan summa ustun). Qator: lineTotalOf.
 9. Omborni (xomashyo) ayirish faqat BITTA joyda bo'ladi. Qaysi joyda
    ekanligi PROGRESS.md dagi "Qarorlar" bo'limida yozilgan. Boshqa joyda
    qayta ayirmang.
@@ -106,6 +107,12 @@ haqiqatan ishlaydi (PROGRESS.md, 3-bosqich).
     ofitsiant/oshxona yozadigan KV -> pos_kv_write_reason dagi umumiy ro'yxat (aks holda faqat "Tizim
     sozlamalari" huquqli admin yoza oladi). Admin huquqi SQL'da ham: pos_has_right (adminRights.ts bilan bir xil).
     Tekshiruv: npm run test:security, SQL: npm run test:sql (mahalliy PostgreSQL, scripts/sql-test/run.sh).
+12k. Buyurtma turi bitta joyda: src/utils/orderType.ts (getOrderType, orderTypeOfTable, ORDER_TYPES,
+    openOrdersOfType). Turni stol nomidan aniqlang ("Olib ketish", "Yetkazish #N"), qo'lda solishtirmang.
+    Ofitsiant ekranida tanlov: OrderTypeBoard.jsx (OrderTypeTabs). Qoralamalar (yuborilmagan savatcha, faqat
+    qurilmada): src/utils/drafts.ts (saveDraft, findDraftFor, restoreDraftCart), WaiterDraftsPanel.jsx.
+    Promo-kod va kupon: src/utils/promo.ts (applyPromoCode / checkPromo -> rule -> calcOrderTotals({ promo })),
+    chekka orderPromoRecord. Yangi qoida qo'shsangiz tests/promo.test.js ga tekshiruv yozing (npm run test:promo).
 12i. Tekshiruvlar: Vitest (vitest.config.js), fayllar tests/*.test.js, mantiq modullarini import qiladi
     (src/utils, src/sync, src/qr; brauzer kerak emas). Yangi util/mantiq yozsangiz tekshiruv qo'shing.
     Ishga tushirish: npm test (hammasi), npm run test:watch, npm run test:kitchen va h.k.
@@ -143,6 +150,7 @@ Avtorizatsiya va umumiy:
   PinRulesPanel               Boshqaruv -> "🔐 PIN himoyasi" (soha "n/m" bilan ochiladi, har amalga tugma)
   ToggleSwitch                Telegram uslubidagi tugma (✓ yashil / ✕ qizil / 🔒)
   AppSidebar                  Admin va kassa uchun chap menyu (SidebarLayout, SidebarSection, SidebarSubItem)
+  AdminPromoTab               Boshqaruv -> "🎟️ Promo-kodlar": promo-kod va kuponlar (utils/promo.ts)
   tests/access.test.js        Ega, huquqlar, PIN qoidalari tekshiruvi (npm run test:access)
   TwoFactorCodeModal          PIN'dan keyin Authenticator kodi yoki zaxira kod (ikkinchi bosqich)
   TwoFactorSetupModal         Ikki bosqichli kirishni yoqish: QR, tasdiq, 10 ta zaxira kod
@@ -167,6 +175,8 @@ Kuryer (yetkazib berish):
 
 Ofitsiant:
   WaiterMode (1164)           Asosiy karkas (xarita, menyu, savat)
+  OrderTypeBoard              Tepadagi tanlov (Zalda/Olib ketish/Yetkazish/Qoralamalar), olib ketish va yetkazish cheklari
+  WaiterDraftsPanel           Qoralamalar ro'yxati (utils/drafts.ts)
   WaiterTableGrid (889)       Stollar xaritasi, chaqiruv, "TAYYOR"
   WaiterMenu (238), WaiterCart (402), WaiterActionModals (302)
 
@@ -220,6 +230,10 @@ pos_override_enabled  ESKI umumiy PIN himoyasi tugmasi (boolean): endi pos_pin_r
 pos_pin_rules     { waiterCancelOrder: true, cashierDebt: false, ... } - qaysi amalda admin PIN so'raladi
                   (src/utils/pinRules.ts; yozilmagan amal: avval himoyalangani - eski tugmadan, yangisi - o'chiq)
 pos_owner         { id, at, by } - Ega (kafe egasi). Yo'q bo'lsa yoki u admin emas - eng birinchi qo'shilgan admin
+pos_promos        promo-kodlar va kuponlar (to'plam, bulut): { id, kind ('promo'|'coupon'), code, title, type
+                  ('percent'|'sum'), value, maxDiscount, minSubTotal, startsAt, endsAt, days [0-6], timeFrom, timeTo,
+                  orderTypes, maxUses, archivedUses, active, batchId } (src/utils/promo.ts). Yozish - "Tizim sozlamalari"
+pos_cart_drafts   qoralamalar - yuborilmagan savatchalar, FAQAT qurilmada (src/utils/drafts.ts)
 pos_kds_stations  oshxona sexlari [{ id, name, icon, categories }] (bulut orqali). Faqat qurilmada:
                   pos_kds_station (shu planshet qaysi sexni ko'rsatadi: 'all' | 'st:<id>' | 'cat:<kategoriya>'),
                   pos_kds_autoprint (avtomatik oshxona cheki), pos_kds_printed ({ lineId: chop etilgan jami porsiya })
@@ -260,6 +274,9 @@ pos_orders (buyurtma):
     'Kirim (Qaytarish)' bilan qaytadi (rad etish yozuvida restockedAt).
     _rev, _revs - sinxron versiya belgisi (src/sync/engine.js qo'yadi, src/sync/mergeOrder.ts):
     ikki qurilma bir chekni bir vaqtda o'zgartirsa birlashtirish uchun. Qo'lda yozmang va o'chirmang.
+  Buyurtma turi: orderType 'dine_in' | 'takeaway' | 'delivery' (yangi cheklarda; o'qish - getOrderType).
+  Promo-kod (to'lovda): promo { id, code, kind, title, type, value, amount }, manualDiscount (qo'lda chegirma);
+    discountAmount = jami chegirma (promo + qo'lda), hisobotlar shuni o'qiydi.
   Olib ketish: table har doim 'Olib ketish' (TAKEAWAY_TABLE), takeawayNo - kunlik raqam ("Olib ketish #3",
     src/utils/takeaway.ts: nextTakeawayNo, orderLabel). Bir vaqtda bir nechta ochiq chek: ofitsiant chekni
     id si bo'yicha tanlaydi (stol nomi bilan qidirmang: isTakeawayTable bo'lsa order.id).

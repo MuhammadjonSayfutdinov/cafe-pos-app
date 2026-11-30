@@ -4,6 +4,8 @@ import CashierOrderList from './CashierOrderList';
 import CashierReceipt from './CashierReceipt';
 import CashierPaymentControls from './CashierPaymentControls';
 import { calcOrderTotals } from '../utils/orderTotals';
+import { PROMOS_KEY, applyPromoCode, checkPromo, orderPromoRecord, promoList, promoSummary } from '../utils/promo';
+import { getOrderType } from '../utils/orderType';
 import { CLOSED_ORDER_STATUSES, KITCHEN_ORDER_STATUSES, ORDER_STATUS, PAYMENT_METHOD, isDeliveryOrder } from '../constants/orderStatus';
 import { sendTelegramLines, escapeHtml } from '../utils/telegramNotifier';
 import { notify, confirmAsync } from '../utils/notify';
@@ -155,6 +157,11 @@ export default function CashierMode({
   // To'lov va Chegirma statelari
   const [discountType, setDiscountType] = useState('none');
   const [discountValue, setDiscountValue] = useState('');
+  // Promo-kod / kupon (src/utils/promo.ts): kiritilgan matn, qo'llangan yozuv id si va xato matni
+  const [promos] = useSticky(PROMOS_KEY, []);
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromoId, setAppliedPromoId] = useState(null);
+  const [promoError, setPromoError] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('Naqd');
   const [mixedCash, setMixedCash] = useState('');
   const [mixedCard, setMixedCard] = useState('');
@@ -285,6 +292,10 @@ export default function CashierMode({
         serviceFeePercent: 0,
         serviceFeeAmount: 0,
         discountAmount: 0,
+        promoDiscount: 0,
+        manualDiscount: 0,
+        promoCode: '',
+        promoCheck: null,
         maxUsableBonus: 0,
         usedBonusAmount: 0,
         finalTotal: 0,
@@ -293,43 +304,45 @@ export default function CashierMode({
       };
     }
 
-    const base = calcOrderTotals({
+    // Barcha summa - calcOrderTotals (taomlar -> xizmat haqi -> promo-kod -> qo'lda chegirma -> bonus)
+    const input = {
       items: selectedOrder.items,
       serviceFeePercent: selectedOrder.serviceFee ?? serviceFee,
       table: selectedOrder.table
-    });
-    const { subTotal, serviceFeeAmount } = base;
-    const effectiveFeePercent = base.serviceFee;
-    const grossTotal = subTotal + serviceFeeAmount;
+    };
+    const base = calcOrderTotals(input);
 
-    let discountAmount = 0;
+    // Promo-kod har safar qayta tekshiriladi (summa o'zgarsa, muddat tugasa, boshqa kassada ishlatilsa)
+    const appliedPromo = appliedPromoId ? promoList(promos).find(p => p.id === appliedPromoId) || null : null;
+    const promoCheck = appliedPromoId
+      ? checkPromo(appliedPromo, {
+        now: Date.now(),
+        orderType: getOrderType(selectedOrder),
+        goodsTotal: base.goodsTotal,
+        orders: safeOrders,
+        orderId: selectedOrder.id
+      })
+      : null;
+    const promoRuleOk = promoCheck && promoCheck.ok ? promoCheck.rule : null;
+
     const rawDiscVal = Math.max(0, Number(discountValue) || 0);
-
-    if (discountType === 'percent') {
-      const validPercent = Math.min(100, rawDiscVal);
-      discountAmount = Math.round((grossTotal * validPercent) / 100);
-    } else if (discountType === 'sum') {
-      discountAmount = Math.min(grossTotal, rawDiscVal);
-    }
-
-    discountAmount = Math.min(grossTotal, Math.max(0, Math.round(discountAmount)));
-    const afterDiscountTotal = grossTotal - discountAmount;
+    const manual = discountType === 'percent'
+      ? { discountPercent: rawDiscVal }
+      : discountType === 'sum'
+      ? { discountAmount: rawDiscVal }
+      : {};
+    const afterDiscount = calcOrderTotals({ ...input, promo: promoRuleOk, ...manual });
 
     const customerAvailableBonus = Number(matchedCustomer?.bonusBalance || 0);
     const maxUsableBonus = paymentMethod === PAYMENT_METHOD.DEBT
       ? 0
-      : Math.min(customerAvailableBonus, afterDiscountTotal);
+      : Math.min(customerAvailableBonus, afterDiscount.total);
 
     const rawRequestedBonus = Math.max(0, Number(useBonusAmount) || 0);
     const usedBonusAmount = Math.min(maxUsableBonus, rawRequestedBonus);
 
-    const finalTotal = calcOrderTotals({
-      items: selectedOrder.items,
-      serviceFeePercent: effectiveFeePercent,
-      table: selectedOrder.table,
-      discountAmount,
-      usedBonus: usedBonusAmount
-    }).total;
+    const final = calcOrderTotals({ ...input, promo: promoRuleOk, ...manual, usedBonus: usedBonusAmount });
+    const finalTotal = final.total;
 
     const tierInfo = getCustomerTierInfo(matchedCustomer?.totalSpent || 0);
     const hasCustomer = Boolean(matchedCustomer || customerPhone.trim().length >= 4);
@@ -338,17 +351,69 @@ export default function CashierMode({
       : 0;
 
     return {
-      subTotal,
-      serviceFeePercent: effectiveFeePercent,
-      serviceFeeAmount,
-      discountAmount,
+      subTotal: final.subTotal,
+      serviceFeePercent: final.serviceFee,
+      serviceFeeAmount: final.serviceFeeAmount,
+      discountAmount: final.discountAmount,
+      promoDiscount: final.promoDiscount,
+      manualDiscount: final.manualDiscount,
+      promoCode: promoRuleOk ? appliedPromo.code : '',
+      promoCheck,
+      appliedPromo: promoRuleOk ? appliedPromo : null,
       maxUsableBonus,
-      usedBonusAmount,
+      usedBonusAmount: final.usedBonus,
       finalTotal,
       cashbackPercent: tierInfo.percent,
       earnedCashback
     };
-  }, [selectedOrder, serviceFee, discountType, discountValue, matchedCustomer, useBonusAmount, paymentMethod, customerPhone]);
+  }, [selectedOrder, serviceFee, discountType, discountValue, matchedCustomer, useBonusAmount, paymentMethod, customerPhone,
+    appliedPromoId, promos, safeOrders]);
+
+  // Promo-kodni qo'llash: qo'lda chegirma bilan birga ishlamaydi (bitta chekka bitta chegirma)
+  const handleApplyPromo = () => {
+    if (!selectedOrder) return;
+    const base = calcOrderTotals({
+      items: selectedOrder.items,
+      serviceFeePercent: selectedOrder.serviceFee ?? serviceFee,
+      table: selectedOrder.table
+    });
+    const res = applyPromoCode(promos, promoInput, {
+      now: Date.now(),
+      orderType: getOrderType(selectedOrder),
+      goodsTotal: base.goodsTotal,
+      orders: safeOrders,
+      orderId: selectedOrder.id
+    });
+    if (!res.ok) {
+      setAppliedPromoId(null);
+      setPromoError(res.message);
+      return;
+    }
+    setAppliedPromoId(res.promo.id);
+    setPromoInput(res.promo.code);
+    setPromoError('');
+    if (discountType !== 'none') {
+      setDiscountType('none');
+      setDiscountValue('');
+      notify("ℹ️ Qo'lda chegirma olib tashlandi: promo-kod bilan birga ishlamaydi");
+    }
+  };
+
+  const handleRemovePromo = () => {
+    setAppliedPromoId(null);
+    setPromoInput('');
+    setPromoError('');
+  };
+
+  // Qo'lda chegirma tanlansa - promo-kod olib tashlanadi
+  const handleSetDiscountType = (type) => {
+    setDiscountType(type);
+    if (type !== 'none' && appliedPromoId) {
+      setAppliedPromoId(null);
+      setPromoError('');
+      notify("ℹ️ Promo-kod olib tashlandi: qo'lda chegirma bilan birga ishlamaydi");
+    }
+  };
 
   // ==========================================
   // 6. FORMALARNI TOZALASH VA CHEK TANLASH
@@ -356,6 +421,9 @@ export default function CashierMode({
   const resetPaymentControls = () => {
     setDiscountType('none');
     setDiscountValue('');
+    setPromoInput('');
+    setAppliedPromoId(null);
+    setPromoError('');
     setPaymentMethod('Naqd');
     setMixedCash('');
     setMixedCard('');
@@ -691,6 +759,15 @@ export default function CashierMode({
       notify('⚠️ Avval smenani oching (yuqoridagi "Smenani ochish" tugmasi)');
       return;
     }
+    // Qo'llangan promo-kod endi ishlamaydi (muddati tugadi, summa kamaydi, boshqa kassada ishlatildi)
+    if (appliedPromoId && !(totals.promoCheck && totals.promoCheck.ok)) {
+      notify(`${totals.promoCheck?.message || "Promo-kod endi ishlamaydi"}. Promo-kodni olib tashlang yoki boshqasini kiriting.`, 'error');
+      return;
+    }
+    if (!appliedPromoId && promoInput.trim()) {
+      notify('⚠️ Promo-kod kiritildi, lekin qo\'llanmadi: "Qo\'llash" ni bosing yoki maydonni tozalang');
+      return;
+    }
 
     let cashAmount = 0;
     let cardAmount = 0;
@@ -796,8 +873,11 @@ export default function CashierMode({
         serviceFeeAmount: totals.serviceFeeAmount,
         discountType,
         discountValue: Number(discountValue) || 0,
+        // Jami chegirma (promo-kod + qo'lda): hisobotlar shuni o'qiydi; promo-kod ulushi - promo.amount
         discountAmount: totals.discountAmount,
         discount: totals.discountAmount,
+        manualDiscount: totals.manualDiscount,
+        ...(totals.appliedPromo ? { promo: orderPromoRecord(totals.appliedPromo, totals.promoDiscount) } : {}),
         usedBonus: totals.usedBonusAmount,
         earnedBonus: totals.earnedCashback,
         customerName: finalCustomerName,
@@ -831,13 +911,15 @@ export default function CashierMode({
         addAuditLog(
           paymentMethod === PAYMENT_METHOD.DEBT ? 'Chek qarzga yopildi' : "Chek to'landi",
           `${closedOrderObject.table}: ${totals.finalTotal.toLocaleString()} s (${paymentMethod})${
-            totals.discountAmount > 0 ? ` • Chegirma: -${totals.discountAmount.toLocaleString()} s` : ''
+            totals.promoDiscount > 0 ? ` • ${totals.appliedPromo?.kind === 'coupon' ? 'Kupon' : 'Promo-kod'} ${totals.promoCode}: -${totals.promoDiscount.toLocaleString()} s` : ''
+          }${
+            totals.manualDiscount > 0 ? ` • Chegirma: -${totals.manualDiscount.toLocaleString()} s` : ''
           }`
         );
       }
 
       // 4) Agar Pre-chek chiqarilgandan keyin chegirma berilgan bo'lsa — MAXSUS XAVFSIZLIK TREVOGASI
-      if (selectedOrder.isPreCheckPrinted && totals.discountAmount > 0) {
+      if (selectedOrder.isPreCheckPrinted && totals.manualDiscount > 0) {
         sendCashierTelegramAlert(
           [
             `🚨 <b>XAVFSIZLIK OGOHLANTIRISHI (${escapeHtml(resolvedCafeName)})</b>`,
@@ -845,7 +927,7 @@ export default function CashierMode({
             `━━━━━━━━━━━━━━━━━━`,
             `🪑 <b>Joy:</b> ${escapeHtml(closedOrderObject.table)}`,
             `📋 <b>Pre-chek summasi edi:</b> ${Number(selectedOrder.preCheckTotalSnapshot || (totals.subTotal + totals.serviceFeeAmount)).toLocaleString()} so'm`,
-            `🎁 <b>Kiritilgan chegirma:</b> <b>-${totals.discountAmount.toLocaleString()} so'm</b>`,
+            `🎁 <b>Kiritilgan chegirma:</b> <b>-${totals.manualDiscount.toLocaleString()} so'm</b>`,
             `💰 <b>Yopilgan summa:</b> ${totals.finalTotal.toLocaleString()} so'm`,
             `💻 <b>Kassir:</b> ${escapeHtml(currentUser?.name || 'Kassir')}`
           ],
@@ -868,7 +950,8 @@ export default function CashierMode({
           `🏪 <b>Kafe:</b> ${escapeHtml(resolvedCafeName)}`,
           `🪑 <b>Joy:</b> ${escapeHtml(closedOrderObject.table)}`,
           finalCustomerName ? `👤 <b>Mijoz:</b> ${escapeHtml(finalCustomerName)}` : null,
-          totals.discountAmount > 0 ? `🏷 <b>Chegirma:</b> -${totals.discountAmount.toLocaleString()} s` : null,
+          totals.promoDiscount > 0 ? `🎟 <b>${totals.appliedPromo?.kind === 'coupon' ? 'Kupon' : 'Promo-kod'} ${escapeHtml(totals.promoCode)}:</b> -${totals.promoDiscount.toLocaleString()} s` : null,
+          totals.manualDiscount > 0 ? `🏷 <b>Chegirma:</b> -${totals.manualDiscount.toLocaleString()} s` : null,
           totals.usedBonusAmount > 0 ? `🎁 <b>Ishlatilgan bonus:</b> -${totals.usedBonusAmount.toLocaleString()} s` : null,
           totals.earnedCashback > 0 ? `✨ <b>Yangi Cashback:</b> +${totals.earnedCashback.toLocaleString()} s` : null,
           `💰 <b>JAMI TO'LOV:</b> <b>${totals.finalTotal.toLocaleString()} so'm</b> (${escapeHtml(paymentMethod)})`
@@ -905,18 +988,19 @@ export default function CashierMode({
 
     // 🔒 PRE-CHEK QULFI: Agar Pre-chek chiqarilgan chekka chegirma kiritilsa YOKI chegirma >= 20% bo'lsa,
     // yoki chek qarzga yozilsa - Admin PIN (har biri Admin -> PIN himoyasida alohida yoqiladi)
-    const isDiscountAfterPreCheck = Boolean(selectedOrder.isPreCheckPrinted && totals.discountAmount > 0);
+    // Promo-kod admin tomonidan oldindan tasdiqlangan: PIN faqat kassir qo'lda bergan chegirmaga
+    const isDiscountAfterPreCheck = Boolean(selectedOrder.isPreCheckPrinted && totals.manualDiscount > 0);
     const isHighDiscount =
-      totals.discountAmount > 0 &&
+      totals.manualDiscount > 0 &&
       totals.subTotal > 0 &&
-      totals.discountAmount / (totals.subTotal + totals.serviceFeeAmount) >= 0.2;
+      totals.manualDiscount / (totals.subTotal + totals.serviceFeeAmount) >= 0.2;
     const reasons = [];
     if (isDiscountAfterPreCheck || isHighDiscount) {
       reasons.push({
         key: 'cashierDiscount',
         text: isDiscountAfterPreCheck
-          ? `🔒 Pre-chek chiqarilgan ${selectedOrder.table} ga chegirma (-${totals.discountAmount.toLocaleString()} s) kiritish`
-          : `${selectedOrder.table} uchun katta chegirma (-${totals.discountAmount.toLocaleString()} s)`
+          ? `🔒 Pre-chek chiqarilgan ${selectedOrder.table} ga chegirma (-${totals.manualDiscount.toLocaleString()} s) kiritish`
+          : `${selectedOrder.table} uchun katta chegirma (-${totals.manualDiscount.toLocaleString()} s)`
       });
     }
     if (paymentMethod === PAYMENT_METHOD.DEBT) {
@@ -1297,7 +1381,20 @@ export default function CashierMode({
 
             <CashierPaymentControls
               discountType={discountType}
-              setDiscountType={setDiscountType}
+              setDiscountType={handleSetDiscountType}
+              promoInput={promoInput}
+              setPromoInput={(v) => { setPromoInput(v); if (promoError) setPromoError(''); }}
+              onApplyPromo={handleApplyPromo}
+              onRemovePromo={handleRemovePromo}
+              promoError={appliedPromoId && totals.promoCheck && !totals.promoCheck.ok ? totals.promoCheck.message : promoError}
+              appliedPromo={totals.appliedPromo ? {
+                code: totals.appliedPromo.code,
+                kind: totals.appliedPromo.kind,
+                title: totals.appliedPromo.title,
+                summary: promoSummary(totals.appliedPromo),
+                amount: totals.promoDiscount
+              } : null}
+              hasPromos={promoList(promos).some(p => p.active !== false)}
               discountValue={discountValue}
               setDiscountValue={setDiscountValue}
               paymentMethod={paymentMethod}

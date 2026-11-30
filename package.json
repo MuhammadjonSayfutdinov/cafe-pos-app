@@ -19,6 +19,10 @@
     "test:stations": "vitest run tests/kitchen-stations",
     "test:refund": "vitest run tests/refunds",
     "test:takeaway": "vitest run tests/takeaway",
+    "test:promo": "vitest run tests/promo tests/order-totals",
+    "test:totals": "vitest run tests/order-totals",
+    "test:type": "vitest run tests/order-type",
+    "test:drafts": "vitest run tests/drafts",
     "test:security": "vitest run tests/security tests/sync-security",
     "test:sql": "bash scripts/sql-test/run.sh"
   },

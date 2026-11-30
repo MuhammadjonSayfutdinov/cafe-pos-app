@@ -29,7 +29,15 @@ export default function CashierPaymentControls({
   earnedCashback = 0,
   cashbackPercent = 5,
   onOpenCrmModal,
-  onPaymentSubmit
+  onPaymentSubmit,
+  // Promo-kod / kupon (CashierMode -> src/utils/promo.ts)
+  promoInput = '',
+  setPromoInput,
+  onApplyPromo,
+  onRemovePromo,
+  promoError = '',
+  appliedPromo = null,
+  hasPromos = false
 }) {
   const paymentMethods = [
     { id: 'Naqd', label: '💵 Naqd', activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-emerald-500/30' },
@@ -174,6 +182,70 @@ export default function CashierPaymentControls({
             </div>
           )}
         </div>
+
+        {/* =======================================================
+            1.5-BLOK: 🎟️ PROMO-KOD / KUPON (admin yaratgan kodlar bo'lsa)
+            ======================================================= */}
+        {(hasPromos || appliedPromo || promoInput) && typeof onApplyPromo === 'function' && (
+          <div className="space-y-2" data-testid="promo-block">
+            <label className="block text-xs font-black text-gray-500 uppercase tracking-wider">
+              🎟️ Promo-kod / kupon
+            </label>
+            {appliedPromo ? (
+              <div className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-900/20 border-2 border-emerald-300 dark:border-emerald-700/70" data-testid="promo-applied">
+                <div className="min-w-0">
+                  <p className="font-black text-sm text-emerald-800 dark:text-emerald-200 truncate">
+                    ✅ {appliedPromo.kind === 'coupon' ? 'Kupon' : 'Promo-kod'} {appliedPromo.code}
+                  </p>
+                  <p className="text-[11px] font-bold text-emerald-700/80 dark:text-emerald-300/80 truncate">
+                    {appliedPromo.title ? `${appliedPromo.title} • ` : ''}{appliedPromo.summary} • -{Number(appliedPromo.amount || 0).toLocaleString()} so'm
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onRemovePromo}
+                  className="shrink-0 w-8 h-8 rounded-xl bg-white dark:bg-gray-800 text-gray-500 hover:text-red-600 font-black text-xs border border-emerald-200 dark:border-gray-700 transition"
+                  title="Promo-kodni olib tashlash"
+                >
+                  ✕
+                </button>
+              </div>
+            ) : (
+              <form
+                className="flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  onApplyPromo();
+                }}
+              >
+                <input
+                  type="text"
+                  value={promoInput}
+                  onChange={(e) => typeof setPromoInput === 'function' && setPromoInput(e.target.value)}
+                  placeholder="Masalan: NAVRUZ20"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-testid="promo-input"
+                  className="flex-1 min-w-0 p-3 rounded-xl bg-gray-50 dark:bg-gray-900 border-2 border-gray-200 dark:border-gray-700 font-black text-sm uppercase tracking-wider text-gray-900 dark:text-white outline-hidden focus:border-brand-500"
+                />
+                <button
+                  type="submit"
+                  disabled={!promoInput.trim()}
+                  data-testid="promo-apply"
+                  className="shrink-0 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-40 text-white font-black text-xs transition active:scale-95"
+                >
+                  Qo'llash
+                </button>
+              </form>
+            )}
+            {promoError && (
+              <p className="text-[11px] font-black text-red-600 dark:text-red-400" role="alert" data-testid="promo-error">
+                {promoError}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* =======================================================
             2-BLOK: CHEGIRMA (SKIDKA) TANLASH

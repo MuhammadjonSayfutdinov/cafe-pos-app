@@ -62,7 +62,8 @@ export const TAKEAWAY_TABLE = 'Olib ketish';
 //   orderType: 'delivery', delivery: { customerName, phone, address, landmark, note, fee,
 //   status, courier, courierId, assignedAt, pickedAt, deliveredAt, collectedMethod }
 // Stol nomi "Yetkazish #3" ko'rinishida: kassa, oshxona va chek shu nom bilan ko'rsatadi.
-export const ORDER_TYPE = Object.freeze({ DINE_IN: 'dine_in', DELIVERY: 'delivery' });
+// Buyurtma turi (zalda / olib ketish / yetkazish) yagona joyda: src/utils/orderType.ts (getOrderType).
+export const ORDER_TYPE = Object.freeze({ DINE_IN: 'dine_in', TAKEAWAY: 'takeaway', DELIVERY: 'delivery' });
 
 export const DELIVERY_TABLE_PREFIX = 'Yetkazish #';
 

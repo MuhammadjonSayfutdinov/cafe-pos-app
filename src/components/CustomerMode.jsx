@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ORDER_STATUS } from '../constants/orderStatus';
+import { calcOrderTotals } from '../utils/orderTotals';
 
 const QUICK_NOTE_TAGS = [
   'Piyozsiz',
@@ -252,12 +253,8 @@ export default function CustomerMode({
   // ==========================================
   // 5. BUYURTMANI YUBORISH VA OFITSIANT CHAQIRISH
   // ==========================================
-  const totalCartAmount = useMemo(() => {
-    return cart.reduce(
-      (sum, item) => sum + (Number(item.price || 0) * Number(item.quantity || 1)),
-      0
-    );
-  }, [cart]);
+  // Savatcha summasi - yagona hisob calcOrderTotals
+  const totalCartAmount = useMemo(() => calcOrderTotals({ items: cart }).subTotal, [cart]);
 
   const totalCartItems = useMemo(() => {
     return cart.reduce((sum, item) => sum + Number(item.quantity || 1), 0);
@@ -549,12 +546,10 @@ export default function CustomerMode({
             <>
               {myActiveOrders.map((ord, idx) => {
                 const ordItems = Array.isArray(ord.items) ? ord.items : [];
-                const ordSubtotal = ordItems.reduce(
-                  (s, it) => s + (Number(it.price || 0) * Number(it.quantity || it.qty || 1)),
-                  0
-                );
-                const ordService = Math.round((ordSubtotal * serviceFeePercent) / 100);
-                const ordTotal = ordSubtotal + ordService;
+                const ordCalc = calcOrderTotals({ items: ordItems, serviceFeePercent: ord.serviceFee ?? serviceFeePercent, table: ord.table });
+                const ordSubtotal = ordCalc.subTotal;
+                const ordService = ordCalc.serviceFeeAmount;
+                const ordTotal = ordCalc.total;
 
                 return (
                   <div

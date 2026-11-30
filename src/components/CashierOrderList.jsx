@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { DELIVERY_STATUS, ORDER_STATUS, isDeliveryOrder } from '../constants/orderStatus';
 import { kitchenSummary } from '../utils/kitchenFlow';
 import { orderLabel } from '../utils/takeaway';
+import { calcOrderTotals } from '../utils/orderTotals';
+import { ORDER_TYPES, getOrderType, orderTypeInfo } from '../utils/orderType';
 
 const DEBT_PAY_METHODS = ['Naqd', 'Plastik', 'Click', 'Payme'];
 
@@ -20,21 +22,24 @@ export default function CashierOrderList({
   const isDebtTab = activeTab === 'debt';
   // Qaysi qarz uchun to'lov turi tanlanmoqda
   const [payingDebtId, setPayingDebtId] = useState(null);
+  // Buyurtma turi filtri: 'all' | 'dine_in' | 'takeaway' | 'delivery' (src/utils/orderType.ts)
+  const [typeFilter, setTypeFilter] = useState('all');
+  const typeCounts = ORDER_TYPES.reduce((acc, t) => {
+    acc[t.id] = safeOrders.filter(o => o && getOrderType(o) === t.id).length;
+    return acc;
+  }, {});
+  const visibleOrders = typeFilter === 'all' ? safeOrders : safeOrders.filter(o => o && getOrderType(o) === typeFilter);
 
-  // Chek summasini xavfsiz hisoblash
+  // Chek summasi: yopilgan chekda saqlangani, ochiq chekda - calcOrderTotals (yagona hisob)
   const getOrderDisplayTotal = (order) => {
     if (!order) return 0;
     if (order.total !== undefined) return Number(order.total) || 0;
     if (order.finalTotal !== undefined) return Number(order.finalTotal) || 0;
-
-    if (Array.isArray(order.items)) {
-      return order.items.reduce((sum, item) => {
-        const price = Number(item?.price ?? item?.variants?.[0]?.price ?? 0) || 0;
-        const qty = Number(item?.quantity ?? item?.qty ?? 1) || 0;
-        return sum + (price * qty);
-      }, 0);
-    }
-    return 0;
+    return calcOrderTotals({
+      items: order.items,
+      serviceFeePercent: order.serviceFee ?? order.serviceFeePercent ?? 0,
+      table: order.table
+    }).total;
   };
 
   return (
@@ -60,11 +65,35 @@ export default function CashierOrderList({
             </button>
           ))}
         </div>
-        <p className="text-xs font-bold text-gray-500">
-          {isDebtTab
-            ? `Nasiyaga yozilgan cheklar (${safeDebts.length} ta)`
-            : `To'lov kutayotgan stollar (${safeOrders.length} ta)`}
-        </p>
+        {isDebtTab ? (
+          <p className="text-xs font-bold text-gray-500">
+            {`Nasiyaga yozilgan cheklar (${safeDebts.length} ta)`}
+          </p>
+        ) : (
+          <div className="flex gap-1.5 overflow-x-auto hide-scrollbar" role="tablist" aria-label="Buyurtma turi">
+            {[{ id: 'all', icon: '🧾', label: 'Hammasi' }, ...ORDER_TYPES].map(t => {
+              const count = t.id === 'all' ? safeOrders.length : typeCounts[t.id] || 0;
+              const active = typeFilter === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={`cashier-type-${t.id}`}
+                  onClick={() => setTypeFilter(t.id)}
+                  className={`shrink-0 px-2.5 py-1.5 rounded-xl font-black text-[11px] whitespace-nowrap transition ${
+                    active
+                      ? 'bg-brand-600 text-white shadow-xs'
+                      : 'bg-gray-100 dark:bg-gray-900/60 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
+                  }`}
+                >
+                  {t.icon} {t.label} ({count})
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {isDebtTab ? (
@@ -137,12 +166,12 @@ export default function CashierOrderList({
         </div>
       ) : (
       <div className="flex-1 overflow-y-auto hide-scrollbar space-y-3 pr-2">
-        {safeOrders.length === 0 ? (
+        {visibleOrders.length === 0 ? (
           <div className="text-center text-gray-400 mt-10 font-bold">
-            Hozircha ochiq cheklar yo'q
+            {typeFilter === 'all' ? "Hozircha ochiq cheklar yo'q" : `${orderTypeInfo(typeFilter).label}: ochiq chek yo'q`}
           </div>
         ) : (
-          safeOrders.map((order) => {
+          visibleOrders.map((order) => {
             if (!order) return null;
             const isSelected = selectedOrder?.id === order.id;
             const waiterLabel = order.waiterName || order.waiter || 'Ofitsiant';
@@ -163,6 +192,7 @@ export default function CashierOrderList({
                     <h3 className={`font-black text-lg ${
                       isSelected ? 'text-brand-700 dark:text-brand-400' : 'text-gray-900 dark:text-white'
                     }`}>
+                      <span className="mr-1" aria-hidden="true">{orderTypeInfo(getOrderType(order)).icon}</span>
                       {orderLabel(order) || 'Stol'}
                     </h3>
 

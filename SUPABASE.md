@@ -111,6 +111,9 @@ Shu fayl ishga tushirilgach:
   faqat "tugadi" belgisini qo'yadi), audit jurnaliga faqat yoziladi (tozalash - faqat Ega), taom rasmini faqat
   "Taomlar" huquqli admin yuklaydi. Ruxsat yo'q o'zgarish sarlavhada `⏸ Kutmoqda` bo'lib turadi: huquqi bor xodim
   shu qurilmada internet bilan kirsa, o'zi qayta yuboriladi (yoki Tizim sozlamalarida "Voz kechish").
+- **Promo-kodlar va kuponlar** (`pos_promos`): yaratish, o'zgartirish, o'chirish - faqat "Tizim sozlamalari" huquqli
+  admin; ko'rish - kassir va "Kassa" yoki "Tizim sozlamalari" huquqli admin (ofitsiant, oshpaz, kuryer, omborchi
+  kupon kodlarini ko'rmaydi). Fayl yangilangach (2026-11-30, promo-kod) uni yana bir marta ishga tushiring.
 - **Yangi PIN - 6 xonali** (hamma uchun). Eski 4 xonali PIN'lar ishlayveradi: kirish oynasida 4 raqamni terib
   "✓ Kirish" bosiladi.
 

@@ -6,12 +6,13 @@ import AdminUsersTab from './AdminUsersTab';
 import AdminAuditLogsTab from './AdminAuditLogsTab';
 import AdminSettingsTab from './AdminSettingsTab';
 import PinRulesPanel from './PinRulesPanel';
+import AdminPromoTab from './AdminPromoTab';
 import { SidebarSection, SidebarSubItem, useSidebar } from './AppSidebar';
 import { OWNER_KEY, hasRight, isOwnerUser, resolveOwnerId, userIdOf } from '../utils/adminRights';
 import { LEGACY_OVERRIDE_KEY, PIN_RULES_KEY, countPinRules, resolvePinRules } from '../utils/pinRules';
 
 // Boshqaruv bo'limi -> kerakli huquq (null - har bir adminga ochiq: o'z profili va PIN himoyasini ko'rish)
-const TAB_RIGHT = { menu: 'menu', categories: 'categories', users: null, pin: null, logs: 'logs', settings: 'settings' };
+const TAB_RIGHT = { menu: 'menu', categories: 'categories', users: null, pin: null, logs: 'logs', promo: 'settings', settings: 'settings' };
 
 export default function AdminPanel({ 
   menuItems, 
@@ -154,6 +155,12 @@ export default function AdminPanel({
       short: 'Tarix',
       icon: '🕵️‍♂️',
       badge: safeAuditLogs.length
+    },
+    {
+      id: 'promo',
+      label: 'Promo-kodlar',
+      short: 'Promo',
+      icon: '🎟️'
     },
     {
       id: 'pin',
@@ -316,6 +323,17 @@ export default function AdminPanel({
             requireOwnerConfirm={requireOwnerConfirm}
             cafeName={resolvedCafeName}
             addAuditLog={handleAddAuditLog}
+          />
+        )}
+
+        {/* 3.0 PROMO-KODLAR VA KUPONLAR (src/utils/promo.ts) */}
+        {currentTab === 'promo' && (
+          <AdminPromoTab
+            orders={safeOrders}
+            currentUser={actor}
+            cafeName={resolvedCafeName}
+            addAuditLog={handleAddAuditLog}
+            canEdit={hasRight(actor, resolvedOwnerId, 'settings')}
           />
         )}
 

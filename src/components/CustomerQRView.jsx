@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { CLOSED_ORDER_STATUSES, ORDER_STATUS } from '../constants/orderStatus';
+import { calcOrderTotals } from '../utils/orderTotals';
 import DishImage from './DishImage';
 import DishGallery from './DishGallery';
 import { getMenuImages, getMenuThumb, getMenuDescription } from '../utils/menuImages';
@@ -300,12 +301,8 @@ export default function CustomerQRView({
   // ==========================================
   // 5. BUYURTMANI YUBORISH VA OFITSIANT CHAQIRISH
   // ==========================================
-  const totalCartAmount = useMemo(() => {
-    return cart.reduce(
-      (sum, item) => sum + (Number(item.price || 0) * Number(item.quantity || 1)),
-      0
-    );
-  }, [cart]);
+  // Savatcha summasi - yagona hisob calcOrderTotals
+  const totalCartAmount = useMemo(() => calcOrderTotals({ items: cart }).subTotal, [cart]);
 
   const totalCartItems = useMemo(() => {
     return cart.reduce((sum, item) => sum + Number(item.quantity || 1), 0);

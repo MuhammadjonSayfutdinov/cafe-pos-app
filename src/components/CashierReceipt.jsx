@@ -16,7 +16,9 @@ export default function CashierReceipt({
   const subTotal = Number(totals.subTotal) || 0;
   const serviceFeePercent = totals.serviceFeePercent !== undefined ? totals.serviceFeePercent : serviceFee;
   const serviceFeeAmount = Number(totals.serviceFeeAmount) || 0;
-  const discountAmount = Number(totals.discountAmount) || 0;
+  // Jami chegirma = promo-kod + qo'lda (CashierMode -> calcOrderTotals)
+  const promoDiscount = Number(totals.promoDiscount) || 0;
+  const discountAmount = Math.max(0, (Number(totals.discountAmount) || 0) - promoDiscount);
   const usedBonusAmount = Number(totals.usedBonusAmount) || 0;
   const finalTotal = Number(totals.finalTotal) || 0;
 
@@ -149,6 +151,13 @@ export default function CashierReceipt({
             + {serviceFeeAmount.toLocaleString()} so'm
           </span>
         </div>
+
+        {promoDiscount > 0 && (
+          <div className="flex justify-between text-xs sm:text-sm font-black text-red-500" data-testid="receipt-promo">
+            <span>🎟 Promo-kod {totals.promoCode || ''}:</span>
+            <span>- {promoDiscount.toLocaleString()} so'm</span>
+          </div>
+        )}
 
         {discountAmount > 0 && (
           <div className="flex justify-between text-xs sm:text-sm font-black text-red-500">

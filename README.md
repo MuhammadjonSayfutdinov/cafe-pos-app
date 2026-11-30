@@ -93,6 +93,12 @@ Ega, admin huquqlari va PIN himoyasi qoidalarini tekshirish:
 npm run test:access
 ```
 
+Promo-kod va kupon qoidalari hamda chek summasi (calcOrderTotals):
+
+```bash
+npm run test:promo
+```
+
 Server xavfsizligi (PIN keshi, qurilma tasdig'i, rad etilgan o'zgarishlar):
 
 ```bash
@@ -103,7 +109,7 @@ npm run test:security
 `scripts/sql-test/run.sh` faylining boshidagi izohga qarang.
 
 Barcha tekshiruvlar bittada (oshxona, huquqlar, mijoz ekrani, yo'qotish hisoboti, cheklarni birlashtirish,
-sexlar va KOT, qaytarish, olib ketish, server xavfsizligi):
+sexlar va KOT, qaytarish, olib ketish, chek summasi, promo-kod, buyurtma turi, qoralamalar, server xavfsizligi):
 
 ```bash
 npm test

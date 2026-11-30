@@ -60,6 +60,7 @@ select pg_temp.check(pos_push_kv('[{"key":"pos_cafe_name","value":"Boshqa"}]') -
 select pg_temp.check(jsonb_array_length(pos_push_kv('[{"key":"pos_table_timers","value":{"1-Stol":1}}]') -> 'rejected') = 0, 'stol taymeri yoziladi');
 select pg_temp.check(jsonb_array_length(pos_push_kv('[{"key":"pos_cafe_name","value":"Kafe"}]') -> 'rejected') = 0, 'o''zgarmagan qiymat qabul qilinadi');
 select pg_temp.check(not pos_storage_write_ok(), 'rasm yuklash yopiq');
+select pg_temp.check(pos_push_records('[{"collection":"pos_promos","id":"pr1","data":{"id":"pr1","code":"HAMMAGA100","type":"percent","value":100}}]') -> 'rejected' -> 0 ->> 'reason' = 'promo_right', 'promo-kod yaratib bo''lmaydi');
 
 -- ---------- 3. Xodimlar kirishi ----------
 select pg_temp.check(pos_pin_check('2222', null, 'login', 'management') ->> 'reason' = 'wrong', 'ofitsiant PIN boshqaruv guruhida emas');
@@ -100,12 +101,15 @@ select pg_temp.check(pos_pin_check('246810', null, 'verify') ->> 'user_id' = '3'
 select pg_temp.check((pos_pin_available('246810', '1') ->> 'available') = 'false', 'band PIN aniqlanadi');
 select pg_temp.check((pos_pin_available('246811', '1') ->> 'available') = 'true', 'bo''sh PIN');
 select pg_temp.check(jsonb_array_length(pos_push_kv('[{"key":"pos_cafe_name","value":"Yangi nom"}]') -> 'rejected') = 0, 'Ega sozlamani o''zgartiradi');
+select pg_temp.check(jsonb_array_length(pos_push_records('[{"collection":"pos_promos","id":"pr2","data":{"id":"pr2","kind":"promo","code":"NAVRUZ20","type":"percent","value":20,"active":true}}]') -> 'rejected') = 0, 'Ega promo-kod yaratadi');
 select pg_temp.check(jsonb_array_length(pos_push_records('[{"collection":"pos_audit_logs","id":"a1","data":{},"deleted":true}]') -> 'rejected') = 0, 'Ega jurnalni tozalaydi');
 select pg_temp.check((pos_device_list() -> 'devices' -> 0 ->> 'status') = 'pending', 'qurilmalar ro''yxati (pending birinchi)');
 select pg_temp.check(pos_device_update('aaaaaaaa-0000-0000-0000-000000000001', 'revoke') ->> 'reason' = 'self', 'o''zini bloklay olmaydi');
 
 -- ---------- 5. Cheklangan admin (Admin2: staff + addAdmins + stats, settings/menu/logs yo'q) ----------
-select pg_temp.check((pos_pin_check('654321', null, 'login', 'management') -> 'device' -> 'hidden') = '["pos_audit_logs"]'::jsonb, 'Admin2: faqat audit yashirin');
+select pg_temp.check((pos_pin_check('654321', null, 'login', 'management') -> 'device' -> 'hidden') = '["pos_audit_logs", "pos_promos"]'::jsonb, 'Admin2: audit va promo-kodlar yashirin');
+select pg_temp.check((select count(*) from pos_records where collection = 'pos_promos') = 0, 'Admin2 promo-kodlarni ko''rmaydi');
+select pg_temp.check(pos_push_records('[{"collection":"pos_promos","id":"pr2","data":{"id":"pr2","code":"NAVRUZ20","type":"percent","value":90}}]') -> 'rejected' -> 0 ->> 'reason' = 'promo_right', 'Admin2 promo-kodni o''zgartira olmaydi');
 select pg_temp.check(pos_push_records('[{"collection":"pos_users","id":"1","data":{"id":1,"name":"X","role":"admin"}}]') -> 'rejected' -> 0 ->> 'reason' = 'owner_locked', 'Egani o''zgartirib bo''lmaydi');
 select pg_temp.check(jsonb_array_length(pos_push_records('[{"collection":"pos_users","id":"2","data":{"id":2,"name":"Sardor K","role":"cashier"}}]') -> 'rejected') = 0, 'Admin2 kassirni tahrirlaydi');
 select pg_temp.check(pos_push_records('[{"collection":"pos_users","id":"user_new1","data":{"id":"user_new1","name":"A3","role":"admin","appointedBy":"user_1732000000000_ab","adminRights":{"settings":true}}}]') -> 'rejected' -> 0 ->> 'reason' = 'grant_right', 'o''zida yo''q huquqni bera olmaydi');
@@ -151,6 +155,18 @@ select pg_temp.as_session('bbbbbbbb-0000-0000-0000-000000000002');
 set role authenticated;
 select pg_temp.check((select count(*) from pos_records) = 0, 'bloklangan qurilma o''qimaydi');
 select pg_temp.check(pos_device_hello('dev_new', '', '') ->> 'status' = 'revoked', 'holati revoked');
+reset role;
+
+-- ---------- 8.1 Promo-kodlar: kassir ko'radi, ofitsiant ko'rmaydi ----------
+select pg_temp.as_session('aaaaaaaa-0000-0000-0000-000000000001');
+set role authenticated;
+select pg_temp.check((pos_pin_check('246810', null, 'login', 'staff') ->> 'user_id') = '3', 'ofitsiant kirdi (yangi PIN)');
+select pg_temp.check((select count(*) from pos_records where collection = 'pos_promos') = 0, 'ofitsiantga promo-kodlar yashirin');
+select pg_temp.check(pos_push_records('[{"collection":"pos_promos","id":"pr3","data":{"id":"pr3","code":"OFITSIANT","type":"sum","value":50000}}]') -> 'rejected' -> 0 ->> 'reason' = 'promo_right', 'ofitsiant promo-kod yarata olmaydi');
+select pg_temp.check((pos_pin_check('1111', null, 'login', 'staff') ->> 'user_id') = '2', 'kassir kirdi');
+select pg_temp.check((select count(*) from pos_records where collection = 'pos_promos') = 1, 'kassirga promo-kod ko''rinadi');
+select pg_temp.check(pos_push_records('[{"collection":"pos_promos","id":"pr2","data":{"id":"pr2","code":"NAVRUZ20","type":"percent","value":90}}]') -> 'rejected' -> 0 ->> 'reason' = 'promo_right', 'kassir promo-kodni o''zgartira olmaydi');
+select pos_staff_logout();
 reset role;
 
 -- ---------- 9. Anon (mijoz telefoni) ----------

@@ -22,7 +22,8 @@ export const RECORD_COLLECTIONS: Readonly<Record<string, RecordPlacement>> = Obj
   pos_audit_logs: 'prepend',
   pos_calls: 'append',
   pos_qr_requests: 'prepend', // mijoz telefonidan QR-buyurtma so'rovlari (supabase/qr.sql)
-  pos_shifts: 'prepend' // kassa smenalari va Z-hisobotlar
+  pos_shifts: 'prepend', // kassa smenalari va Z-hisobotlar
+  pos_promos: 'prepend' // promo-kodlar va kuponlar (src/utils/promo.ts; yozish - "Tizim sozlamalari" huquqi)
 });
 
 export const KV_KEYS: readonly string[] = Object.freeze([

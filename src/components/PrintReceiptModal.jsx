@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ORDER_STATUS, PAYMENT_METHOD } from '../constants/orderStatus';
+import { getItemQty, receiptTotals } from '../utils/orderTotals';
 
 export default function PrintReceiptModal({ 
   cafeName: cafeNameProp, 
@@ -53,77 +54,11 @@ export default function PrintReceiptModal({
   // 2. BARCHA SUMMALAR, CHEGIRMA VA BONUSLARNI HISOBLASH
   // ==========================================
   const resolvedTotals = useMemo(() => {
-    const rawTotals = receiptData?.totals || totalsProp;
-
-    const calculatedSubTotal = safeItems.reduce((sum, item) => {
-      const price = Number(item?.price ?? item?.variants?.[0]?.price ?? 0) || 0;
-      const qty = Number(item?.quantity ?? item?.qty ?? 1) || 0;
-      return sum + (price * qty);
-    }, 0);
-
-    const subTotal = Number(
-      rawTotals?.subTotal ?? 
-      resolvedOrder?.subTotal ?? 
-      resolvedOrder?.subtotal ?? 
-      calculatedSubTotal
-    ) || 0;
-
-    const isTakeaway = resolvedOrder?.table === 'Olib ketish';
-    const feePct = isTakeaway 
-      ? 0 
-      : Number(
-          rawTotals?.serviceFeePercent ??
-          resolvedOrder?.serviceFeePercent ??
-          (resolvedOrder?.serviceFee !== undefined ? resolvedOrder.serviceFee : serviceFee)
-        ) || 0;
-
-    const serviceFeeAmount = Number(
-      rawTotals?.serviceFeeAmount ?? 
-      resolvedOrder?.serviceFeeAmount ?? 
-      Math.round((subTotal * feePct) / 100)
-    ) || 0;
-
-    const discountAmount = Number(
-      rawTotals?.discountAmount ?? 
-      resolvedOrder?.discountAmount ?? 
-      resolvedOrder?.discount ?? 
-      0
-    ) || 0;
-
-    const usedBonusAmount = Number(
-      rawTotals?.usedBonusAmount ??
-      resolvedOrder?.usedBonus ??
-      0
-    ) || 0;
-
-    const earnedCashback = Number(
-      rawTotals?.earnedCashback ??
-      resolvedOrder?.earnedBonus ??
-      0
-    ) || 0;
-
-    const finalTotal = Number(
-      rawTotals?.finalTotal ?? 
-      resolvedOrder?.finalTotal ?? 
-      resolvedOrder?.total ?? 
-      Math.max(0, subTotal + serviceFeeAmount - discountAmount - usedBonusAmount)
-    ) || 0;
-
+    // Summa: kassadan kelgan hisob yoki chekda saqlangani, bo'lmasa calcOrderTotals (receiptTotals)
+    const t = receiptTotals(resolvedOrder, receiptData?.totals || totalsProp, serviceFee);
     // Jami porsiyalar soni
-    const totalPortionsCount = safeItems.reduce((sum, item) => {
-      return sum + (Number(item?.quantity ?? item?.qty ?? 1) || 0);
-    }, 0);
-
-    return {
-      subTotal,
-      serviceFeePercent: feePct,
-      serviceFeeAmount,
-      discountAmount,
-      usedBonusAmount,
-      earnedCashback,
-      finalTotal,
-      totalPortionsCount
-    };
+    const totalPortionsCount = safeItems.reduce((sum, item) => sum + getItemQty(item), 0);
+    return { ...t, totalPortionsCount };
   }, [receiptData, totalsProp, resolvedOrder, safeItems, serviceFee]);
 
   // ==========================================
@@ -194,7 +129,8 @@ export default function PrintReceiptModal({
     `--------------------------------`,
     `Taomlar jami: ${resolvedTotals.subTotal.toLocaleString()} so'm`,
     resolvedTotals.serviceFeeAmount > 0 ? `Xizmat haqi (${resolvedTotals.serviceFeePercent}%): +${resolvedTotals.serviceFeeAmount.toLocaleString()} so'm` : null,
-    resolvedTotals.discountAmount > 0 ? `Chegirma: -${resolvedTotals.discountAmount.toLocaleString()} so'm` : null,
+    resolvedTotals.promoDiscount > 0 ? `Promo-kod ${resolvedTotals.promoCode}: -${resolvedTotals.promoDiscount.toLocaleString()} so'm` : null,
+    resolvedTotals.manualDiscount > 0 ? `Chegirma: -${resolvedTotals.manualDiscount.toLocaleString()} so'm` : null,
     resolvedTotals.usedBonusAmount > 0 ? `Bonusdan qoplandi: -${resolvedTotals.usedBonusAmount.toLocaleString()} so'm` : null,
     `💰 *${isDebtOrder ? 'NASIYA (QARZ):' : "JAMI TO'LOV:"} ${resolvedTotals.finalTotal.toLocaleString()} so'm* (${paymentMethodLabel})`,
     resolvedTotals.earnedCashback > 0 ? `🎁 Yangi yozilgan Cashback: +${resolvedTotals.earnedCashback.toLocaleString()} so'm` : null,
@@ -422,10 +358,17 @@ export default function PrintReceiptModal({
               </div>
             )}
 
-            {resolvedTotals.discountAmount > 0 && (
+            {resolvedTotals.promoDiscount > 0 && (
+              <div className="flex justify-between font-bold">
+                <span>Promo-kod {resolvedTotals.promoCode}:</span>
+                <span>- {resolvedTotals.promoDiscount.toLocaleString()} so'm</span>
+              </div>
+            )}
+
+            {resolvedTotals.manualDiscount > 0 && (
               <div className="flex justify-between font-bold">
                 <span>Chegirma (Skidka):</span>
-                <span>- {resolvedTotals.discountAmount.toLocaleString()} so'm</span>
+                <span>- {resolvedTotals.manualDiscount.toLocaleString()} so'm</span>
               </div>
             )}
 

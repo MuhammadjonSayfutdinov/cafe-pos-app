@@ -43,6 +43,23 @@ Ixtiyoriy tekshiruv: commit havolasini `.diff` bilan yuborsa, Claude faqat o'zga
 
 ## Joriy vazifa
 
+**Buyurtma turi, qoralamalar, promo-kod va kupon (6-bosqich, 1-qadam qolgani, 2026-11-30):** bajarildi (kod `master` da).
+Ofitsiant ekranining tepasida bitta tanlov: "🪑 Zalda | 🛍️ Olib ketish | 🛵 Yetkazish | 💾 Qoralamalar" (soni va
+oshxona xabari belgisi bilan). Olib ketish va yetkazish cheklari o'z bo'limida karta bo'lib turadi ("➕ Yangi ..." kartasi
+bilan), stollar xaritasida endi faqat zal. Tur qoidasi bitta joyda: `src/utils/orderType.ts` (yangi chekka `orderType`
+yoziladi). Kassada ochiq cheklar tur bo'yicha filtrlanadi. Qoralama: yuborilmagan taom bilan stoldan chiqilsa yoki
+"💾 Qoralama" bosilsa saqlanadi, shu stol/chek qayta ochilsa o'zi tiklanadi, ro'yxatdan "▶ Davom ettirish" (faqat shu
+qurilmada, 3 kun). Promo-kod va kupon: Boshqaruv → "🎟️ Promo-kodlar" (foiz yoki so'm, eng ko'p summa, eng kam buyurtma,
+muddat, hafta kunlari, soat oralig'i, buyurtma turi, ishlatish soni; kuponlar - bir martalik, bir nechtasi birdan,
+nusxalash va chop etish). Kassir to'lov oynasida "🎟️ Promo-kod / kupon" ga kiritadi. Summa faqat `calcOrderTotals`
+da (promo-kod, qo'lda foiz chegirma ham), cheklar ham (`receiptTotals`). Tekshiruvlar: `npm run test:promo` va
+boshqalar (jami 14 to'plam, 132 tekshiruv), SQL sinovi `scripts/sql-test` (87 tekshiruv). Brauzerda 390/820/1280 px,
+yorug' va tungi rejimda sinaldi. **Foydalanuvchi qilishi kerak:** yangi versiya qurilmalarga yetgach, Supabase'da
+`supabase/security.sql` ni yana bir marta ishga tushirish (promo-kodni faqat sozlama huquqli admin yaratadi, ofitsiant
+kupon kodlarini ko'rmaydi). Topilgan, lekin bu vazifada tuzatilmagan: kassada chek tanlanganda kompyuterda (1280 px,
+chap menyu bilan) sahifa ~90 px yonga suriladi - avvalgi versiyada ham bor (chap menyu + 3 ustun sig'maydi).
+Navbatdagi ish: foydalanuvchi tanlaydi (kassa 1280 px tuzatish; 2-qadamning qolgani; 5-bosqich `inventoryCalc` tekshiruvlari).
+
 **Yorug' rejim va chap menyu (6-bosqich, 1-qadam, 2026-11-30):** bajarildi (kod `master` da). Faqat ko'rinish,
 mantiq o'zgarmadi. Admin va kassir uchun chap menyu (`src/components/AppSidebar.jsx`): kompyuterda (1280 px+) to'liq,
 planshetda ixcham ustun (belgi + qisqa nom), telefonda sarlavhadagi ☰ tugmasi bilan ochiladi. Ochiq ekranning
@@ -128,6 +145,7 @@ Qator raqamlari 2026-10-26 holatiga ko'ra, kod o'zgargach siljiydi.
 | 3 Sana va qarz (B4, B7, B8) | `AdminDashboard.jsx` (~52), `WaiterMode.jsx` (~688), `CashierMode.jsx`: `handlePaymentSubmit` (766), `handlePayOffDebt` (983) |
 | 4 Xavfsizlik (B5, B6) | `LockScreen.jsx`, `ManagerOverrideModal.jsx`, `AdminSettingsTab.jsx`: `handleExportBackup` (254), `handleImportBackup` (284), `handleClearOrdersOnly` (318) |
 | 5 Dozakaz va bo'lish (B3, B9) | `App.jsx`: `handleOrderSubmit`, `handleUpdateStatus` (366), `handleSplitOrder`. `KitchenMode.jsx`, `WaiterTableGrid.jsx` |
+| Buyurtma turi, qoralamalar, promo-kod (6-bosqich, 1-qadam) | Mantiq: `src/utils/orderType.ts`, `src/utils/drafts.ts`, `src/utils/promo.ts`, `src/utils/orderTotals.ts` (`calcOrderTotals`: promo, discountPercent; `receiptTotals`). Tekshiruv: `npm run test:promo`, `test:type`, `test:drafts`. Ekran: `OrderTypeBoard.jsx` (`OrderTypeTabs`), `WaiterDraftsPanel.jsx`, `WaiterMode.jsx` (`handleSelectTable`, `persistDraft`, `closeSelectedTable`, `handleOpenDraft`), `WaiterCart.jsx`, `WaiterTableGrid.jsx` (`includeTakeaway`), `AdminPromoTab.jsx`, `AdminPanel.jsx`, `CashierMode.jsx` (`totals`, `handleApplyPromo`, `handlePaymentSubmit`), `CashierPaymentControls.jsx`, `CashierOrderList.jsx` (tur filtri), `CashierReceipt.jsx`, `PrintReceiptModal.jsx`, `Modals.jsx`, `AdminSettingsTab.jsx` (`handleClearOrdersOnly`). SQL: `security.sql` (`pos_promos`) |
 | Chap menyu va yorug' rejim (6-bosqich, 1-qadam) | `src/components/AppSidebar.jsx` (`SidebarLayout`, `SidebarSection`, `SidebarSubItem`, `SidebarMenuButton`, `useSidebar`), `App.jsx` (`sidebarItems`, sarlavha), `AdminPanel.jsx`, `CashierMode.jsx` (menyudagi bo'limlar), `src/index.css` (yorug' rejim ranglari) |
 | Ega va huquqlar (B34-B40) | Mantiq: `src/utils/adminRights.ts`, `src/utils/pinRules.ts` (tekshiruv: `npm run test:access`). `App.jsx` (`requireAdminOverride`, `requireOwnerConfirm`, `handleChangePinRules`, menyu va ekranlar), `AdminUsersTab.jsx`, `AdminRightsModal.jsx`, `PinRulesPanel.jsx`, `ManagerOverrideModal.jsx`. PIN qoidasi kalitlari: `WaiterMode`, `CashierMode`, `KitchenMode`, `WarehouseStockTab`, `WarehouseHistoryTab`, `AdminSettingsTab` |
 | Server xavfsizligi (6-bosqich, 2-qadam) | SQL: `supabase/security.sql` (sinov: `npm run test:sql`, `scripts/sql-test/`). Ilova: `src/sync/engine.js` (8-band: `deviceHello`, `applyDeviceState`, `purgeHidden`, `loadIncomplete`, `holdOps`/`retryHeld`), `src/sync/staffAuth.ts` (`verifyStaffPin`, `ensureServerLogin`, `serverLogout`, qurilmalar), `src/utils/verifierCache.ts`, `supabaseTransport.js` (`pushRecordsSecure`, `fetchSome`). Ekran: `DeviceApprovalScreen.jsx`, `AdminDevicesSection.jsx`, `ServerSessionHint.jsx`, `LockScreen.jsx`, `TwoFactorCodeModal.jsx` (`checkCode`), `ManagerOverrideModal.jsx`, `AutoLockControl.jsx`, `WaiterMode.jsx` (admin PIN), `AdminUsersTab.jsx`. Tekshiruv: `npm run test:security` |
@@ -308,7 +326,11 @@ Tartib: xavfsizlik yangi eshiklardan (mijoz ilovasi, kiosk) OLDIN.
    - [x] Yorug' rejimni Dribbble uslubida pardozlash, admin/kassa uchun chap menyu (2026-11-30): `AppSidebar.jsx`
      (kompyuter - to'liq, planshet - ixcham ustun, telefon - ☰ oyna), ekran bo'limlari menyuda (portal orqali,
      tab holati komponentda qoladi), yorug' rejim ranglari `index.css` da
-   - [ ] Buyurtma turi bitta joyda (zalda / olib ketish / yetkazish), qoralamalar ro'yxati, promo-kod/kupon
+   - [x] Buyurtma turi bitta joyda (2026-11-30): ofitsiant ekranida "Zalda / Olib ketish / Yetkazish / Qoralamalar"
+     tanlovi (`OrderTypeBoard.jsx`), qoida `src/utils/orderType.ts` (stol nomidan; yangi chekda `orderType`), kassada
+     tur filtri. Qoralamalar: `src/utils/drafts.ts`, `WaiterDraftsPanel.jsx` (faqat yuborilmagan porsiya, qurilmada).
+     Promo-kod va kupon: `src/utils/promo.ts`, `AdminPromoTab.jsx`, kassada qo'llash; summa `calcOrderTotals` da.
+     `npm run test:promo` (+ `test:type`, `test:drafts`), SQL: `pos_promos` yozish/ko'rish qoidalari
 2. Xavfsizlik poydevori
    - [x] Ishonchli qurilmalar (2026-11-28, `supabase/security.sql`): har bir ulangan brauzer sessiyasi alohida
      qurilma (`pos_devices`, JWT `session_id`). Yangi qurilma "tasdiqlanmagan": Ega yoki "Tizim sozlamalari" huquqli
@@ -358,7 +380,8 @@ Ochiq savollar: kiosk qurilmasi (Windows tavsiya), videolardan skrinshot.
   `.ts`: `sync/config`, `sync/timeouts`, `utils/ids`, `utils/pinGuard`, `utils/orderTotals`, `utils/pinHash`, `utils/sha256`
 - [x] Saytning xavfsizlik sarlavhalari (`vercel.json`: CSP, X-Frame-Options, nosniff, Referrer/Permissions-Policy)
 - [x] `Vitest` o'rnatildi (7-bosqich, 3-qism, 7-qadam)
-- [ ] `Vitest`: summa, chegirma, bonus, ombor hisobi uchun tekshiruvlar (`orderTotals`, `inventoryCalc`)
+- [ ] `Vitest`: summa, chegirma, bonus, ombor hisobi uchun tekshiruvlar. `orderTotals` - tayyor (`tests/order-totals.test.js`,
+  promo-kod bilan, 2026-11-30); qolgani: `inventoryCalc`
 - [ ] Joylashtirish (Vercel/Netlify + backend)
 
 ## Qarorlar
@@ -403,6 +426,9 @@ Ochiq savollar: kiosk qurilmasi (Windows tavsiya), videolardan skrinshot.
 | Ruxsat o'zgarganda qurilmadagi ma'lumot | Yashirin bo'lgan to'plam qurilmadan o'chadi (yuborilmagan/rad etilgan yozuvlar qoladi) va `incomplete` deb belgilanadi; ochilganda to'liq yuklanadi (`fetchSome`). Chiqishda `pos_staff_logout`. Bloklangan qurilma: barcha to'plamlar, Telegram/QR siri va PIN keshi o'chadi | qabul qilindi |
 | Chap menyu (admin, kassa) | `src/components/AppSidebar.jsx` (`SidebarLayout`): qaysi ekran ochiqligi avvalgidek `App.jsx` da (`adminActiveView`, huquqlar `canOpenAdminView`). Ekran o'z bo'limlarini menyuga `<SidebarSection>` + `<SidebarSubItem>` bilan qo'shadi (React portal, faol band ostiga): tab holati komponentning o'zida, mantiq ko'chirilmadi. `useSidebar()` null bo'lsa (menyu yo'q) komponent o'z tugmalarini hamma o'lchamda ko'rsatadi. O'lchamlar: telefon (<768) - ☰ oyna, planshet (768-1279) - 88 px ustun, kompyuter (1280+) - 256 px. Ofitsiant, oshxona, ombor, kuryer - menyusiz (bitta ekran) | qabul qilindi |
 | Yorug' rejim ranglari | Faqat `src/index.css`: `:root:not(.dark)` da `gray-*` ga juda oz iliq tus (yorqinligi o'zgarmadi - kontrast bir xil), `.dark` ichida asl zinc qiymatlari qaytadi. Karta soyasi `--shadow-xs` yumshoq va keng. Komponentlardagi `className` lar o'zgarmadi | qabul qilindi |
+| Buyurtma turi | Haqiqat manbai - stol nomi (`orderTypeOfTable`): "Olib ketish" - takeaway, "Yetkazish #N" (yoki eski `orderType: 'delivery'`) - delivery, qolgani - dine_in. Sabab: eski cheklar va chekni boshqa stolga ko'chirish ham to'g'ri ishlaydi, xizmat haqi qoidasi (`isNoServiceFeeTable`) bilan bir xil. Yangi chekka `orderType` ham yoziladi (hisobot, kelajakdagi kiosk/mijoz ilovasi). Ofitsiant ekranidagi tanlov - faqat ko'rinish (qurilmada saqlanmaydi) | qabul qilindi |
+| Qoralamalar | Faqat shu qurilmada (`pos_cart_drafts`, bulutga chiqmaydi, SQL kerak emas): yuborilmagan savatcha - shu planshetdagi ofitsiantning ishi. Faqat yuborilmagan porsiyalar saqlanadi (sentQty 0), tiklashda chekning ENG SO'NGGI holatiga qo'shiladi (`rebaseCart`), yopilgan chekning qator kaliti yangi chekka o'tmaydi. Kalit: ochiq chek id si, zaldagi bo'sh stol nomi yoki alohida (yangi olib ketish/yetkazish). Stoldan chiqqanda, "💾 Qoralama" da va ekran yopilganda (avto-qulf) avtomatik saqlanadi; yuborilganda o'chadi. 3 kun, 30 tagacha | qabul qilindi |
+| Promo-kod va kupon | `pos_promos` (har biri alohida yozuv, bulut orqali). Kupon - `kind: 'coupon'`, bir martalik, noyob kod `K-XXXX-XXXX` (0/O, 1/I/L yo'q). Chegirma faqat taomlarga (xizmat haqi va yetkazish narxiga emas); xizmat haqi chegirmadan oldingi summadan. Qo'lda chegirma bilan birga ishlamaydi (bitta chekka bitta chegirma), bonus bilan ishlaydi. Promo-kod admin tasdiqlagan, shuning uchun kassada PIN so'ralmaydi (PIN qoidasi faqat qo'lda chegirmaga). Chekka `promo: {id, code, kind, title, type, value, amount}` va `manualDiscount`; `discountAmount` = jami chegirma (hisobotlar o'zgarmadi). Ishlatilgan soni cheklardan hisoblanadi (ikki kassa bir vaqtda yozsa ham yo'qolmaydi) + `archivedUses` (cheklar tarixi tozalanganda o'tadi). Ikki kassa internetsiz bir kuponni bir vaqtda ishlatsa - ikkalasi o'tadi (admin ro'yxatida ko'rinadi). Yozish - "Tizim sozlamalari" huquqi, ko'rish - kassir va "Kassa"/"Tizim sozlamalari" huquqli admin | qabul qilindi |
 | TypeScript | Bosqichma-bosqich: `allowJs`, faqat `.ts` fayllar strict tekshiriladi. Yangi util/modul `.ts` da. Komponentlar keyinroq (`@types/react` kerak bo'ladi) | qabul qilindi |
 | Autosync / GitDoc | O'chirilgan: ish jarayonida avtomatik commit va push qilib, `git am` ni buzdi | qabul qilindi |
 
@@ -444,6 +470,7 @@ Ochiq savollar: kiosk qurilmasi (Windows tavsiya), videolardan skrinshot.
 | 30 | Vitest: tekshiruvlar tests/ papkasida (7-bosqich, 3-qism, 7-qadam) | "7: Vitest..." commiti | [x] |
 | 31 | Server xavfsizligi: ishonchli qurilmalar, PIN serverda, rol bo'yicha RLS, 6 xonali PIN (6-bosqich, 2-qadam) | "6: server xavfsizligi..." commiti | [x] |
 | 32 | Yorug' rejim (Dribbble uslubi) va admin/kassa uchun chap menyu (6-bosqich, 1-qadam) | "6: yorug' rejim va chap menyu..." commiti | [x] |
+| 33 | Buyurtma turi bitta joyda, qoralamalar, promo-kod va kupon (6-bosqich, 1-qadam) | "6: buyurtma turi bitta joyda, qoralamalar, promo-kod va kupon..." commiti | [x] |
 
 ## Yangi chatning birinchi xabari
 

@@ -15,7 +15,7 @@ const VERSION_KEY = 'pos_schema_version';
 const ARRAY_KEYS = [
   'pos_orders', 'pos_menu', 'pos_categories', 'pos_tables', 'pos_users',
   'pos_inventory', 'pos_inv_logs', 'pos_customers', 'pos_expenses',
-  'pos_audit_logs', 'pos_calls'
+  'pos_audit_logs', 'pos_calls', 'pos_promos'
 ];
 
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);

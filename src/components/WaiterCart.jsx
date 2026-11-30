@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
-import { isDeliveryTable, isNoServiceFeeTable } from '../constants/orderStatus';
 import { confirmAsync } from '../utils/notify';
+import { calcOrderTotals, getItemQty } from '../utils/orderTotals';
+import { orderTypeInfo, orderTypeOfTable } from '../utils/orderType';
 import {
   isKitchenItem,
   kitchenSummary,
@@ -45,7 +46,10 @@ export default function WaiterCart({
   onLockPreCheck,
   onCancelEntireOrder,
   // Admin -> PIN himoyasi: oshxonaga ketgan taomni kamaytirish uchun PIN so'raladimi (🔒 belgisi)
-  reduceNeedsPin = true
+  reduceNeedsPin = true,
+  // Qoralama: yuborilmagan taomlarni saqlab, ro'yxatga chiqish (src/utils/drafts.ts)
+  onSaveDraft,
+  unsentPortions = 0
 }) {
   const [expandedNoteId, setExpandedNoteId] = useState(null);
 
@@ -76,33 +80,18 @@ export default function WaiterCart({
     return { summary, readyLines, rejections };
   }, [resolvedOrder]);
 
-  // Savatcha matematikasi
+  // Savatcha summasi - yagona joy calcOrderTotals (olib ketish va yetkazishda xizmat haqi 0)
   const cartSummary = useMemo(() => {
-    const subTotal = safeCart.reduce((sum, item) => {
-      if (!item) return sum;
-      const p = Number(item.price ?? item.variants?.[0]?.price ?? 0) || 0;
-      const q = Number(item.quantity ?? item.qty ?? 1) || 0;
-      return sum + p * q;
-    }, 0);
-
-    const totalPortions = safeCart.reduce((sum, item) => {
-      if (!item) return sum;
-      return sum + (Number(item.quantity ?? item.qty ?? 1) || 0);
-    }, 0);
-
-    // Olib ketish va yetkazib berishda xizmat haqi olinmaydi
-    const feePct = isNoServiceFeeTable(resolvedTable) ? 0 : Number(serviceFee) || 0;
-    const feeAmount = Math.round((subTotal * feePct) / 100);
-    const finalTotal = subTotal + feeAmount;
-
+    const t = calcOrderTotals({ items: safeCart, serviceFeePercent: serviceFee, table: resolvedTable });
     return {
-      subTotal,
-      totalPortions,
-      feePct,
-      feeAmount,
-      finalTotal
+      subTotal: t.subTotal,
+      totalPortions: safeCart.reduce((sum, item) => sum + getItemQty(item), 0),
+      feePct: t.serviceFee,
+      feeAmount: t.serviceFeeAmount,
+      finalTotal: t.total
     };
   }, [safeCart, resolvedTable, serviceFee]);
+  const typeInfo = orderTypeInfo(orderTypeOfTable(resolvedTable));
 
   const changeItemQty = (itemKey, delta) => {
     if (typeof handleQtyChange === 'function') {
@@ -164,7 +153,7 @@ export default function WaiterCart({
               )}
             </div>
             <p className="text-xs font-bold text-gray-400 mt-0.5">
-              {isDeliveryTable(resolvedTable) ? '🛵' : '🪑'} {resolvedTable} • {cartSummary.totalPortions} porsiya taom
+              {typeInfo.icon} {String(resolvedTable).startsWith(typeInfo.label) ? resolvedTable : `${typeInfo.label} • ${resolvedTable}`} • {cartSummary.totalPortions} porsiya taom
             </p>
           </div>
 
@@ -455,17 +444,31 @@ export default function WaiterCart({
           </div>
         </div>
 
-        <button
-          type="button"
-          disabled={safeCart.length === 0}
-          onClick={() => typeof handleSend === 'function' && handleSend()}
-          className="w-full py-4 rounded-2xl bg-amber-500 hover:bg-amber-600 disabled:bg-gray-300 dark:disabled:bg-gray-700 text-white font-black text-sm sm:text-base uppercase tracking-wider shadow-lg shadow-amber-500/30 transition active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <span>🚀</span>
-          <span>
-            {resolvedOrder ? 'Buyurtmani Yangilash' : 'Oshxonaga Yuborish'}
-          </span>
-        </button>
+        <div className="flex gap-2">
+          {typeof onSaveDraft === 'function' && unsentPortions > 0 && (
+            <button
+              type="button"
+              onClick={onSaveDraft}
+              data-testid="save-draft"
+              title="Yuborilmagan taomlarni qoralamaga saqlab, ro'yxatga qaytish"
+              className="shrink-0 px-4 py-4 rounded-2xl bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-800 dark:text-white font-black text-xs sm:text-sm transition active:scale-95 flex items-center justify-center gap-1.5"
+            >
+              <span>💾</span>
+              <span>Qoralama</span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={safeCart.length === 0}
+            onClick={() => typeof handleSend === 'function' && handleSend()}
+            className="flex-1 min-w-0 py-4 rounded-2xl bg-amber-500 hover:bg-amber-600 disabled:bg-gray-300 dark:disabled:bg-gray-700 text-white font-black text-sm sm:text-base uppercase tracking-wider shadow-lg shadow-amber-500/30 transition active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <span>🚀</span>
+            <span className="truncate">
+              {resolvedOrder ? 'Buyurtmani Yangilash' : 'Oshxonaga Yuborish'}
+            </span>
+          </button>
+        </div>
       </div>
 
     </div>

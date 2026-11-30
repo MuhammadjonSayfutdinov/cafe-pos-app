@@ -10,6 +10,8 @@ import { VALID_ROLES } from '../constants/roles';
 import { copyPinFrom, migrateUserPins, stripPin } from '../utils/pinHash';
 import { keepTwoFactorFrom, stripTwoFactor } from '../utils/twoFactor';
 import { userIdOf } from '../utils/adminRights';
+import useSticky from '../hooks/useSticky';
+import { PROMOS_KEY, archiveUsesBeforeClear } from '../utils/promo';
 
 // Telegram sozlamalari: yagona joy - src/utils/telegramNotifier.js (B12)
 const readTelegramConfig = getTelegramConfig;
@@ -94,6 +96,8 @@ export default function AdminSettingsTab({
   requireOwnerConfirm,
   addAuditLog 
 }) {
+  // Promo-kodlar: cheklar tarixi tozalanganda ishlatilgan soni saqlanadi (src/utils/promo.ts)
+  const [promos, setPromos] = useSticky(PROMOS_KEY, []);
   const [tempCafeName, setTempCafeName] = useState(cafeName || '');
   const [tempServiceFee, setTempServiceFee] = useState(
     serviceFee !== undefined ? String(serviceFee) : '10'
@@ -390,9 +394,20 @@ export default function AdminSettingsTab({
       // Ochiq cheklar va qarzlar saqlanadi: faqat yopilgan (to'langan/arxiv) cheklar o'chiriladi
       if (await confirmAsync("⚠️ To'langan, arxivdagi va bekor qilingan cheklar tarixi o'chiriladi. Ochiq cheklar va qarzlar saqlanadi. Tasdiqlaysizmi?")) {
         if (typeof setOrders === 'function') {
-          setOrders(prev => (Array.isArray(prev) ? prev : []).filter(
-            o => o && ![ORDER_STATUS.PAID, ORDER_STATUS.ARCHIVED, ORDER_STATUS.CANCELLED].includes(o.status)
-          ));
+          let removed = [];
+          setOrders(prev => {
+            const list = Array.isArray(prev) ? prev : [];
+            removed = list.filter(o => o && [ORDER_STATUS.PAID, ORDER_STATUS.ARCHIVED, ORDER_STATUS.CANCELLED].includes(o.status));
+            return list.filter(
+              o => o && ![ORDER_STATUS.PAID, ORDER_STATUS.ARCHIVED, ORDER_STATUS.CANCELLED].includes(o.status)
+            );
+          });
+          // Ishlatilgan kupon o'chgan chek bilan qayta ishlab qolmasin: ishlatish soni promo-kod yozuviga o'tadi
+          const changed = archiveUsesBeforeClear(promos, removed, Date.now(), currentUser?.name || 'Admin');
+          if (changed.length > 0) {
+            const byId = new Map(changed.map(p => [p.id, p]));
+            setPromos(prev => (Array.isArray(prev) ? prev : []).map(p => (p && byId.has(p.id) ? byId.get(p.id) : p)));
+          }
         }
         if (typeof addAuditLog === 'function') {
           addAuditLog('Cheklar tarixi tozalandi', "To'langan va arxivdagi cheklar o'chirildi");

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { PAYMENT_METHOD } from '../constants/orderStatus';
+import { receiptTotals } from '../utils/orderTotals';
 import useSticky from '../hooks/useSticky';
 import QrCodeSvg from '../qr/QrCodeSvg';
 import { QR_BASE_URL_KEY, buildTableQrUrl, isLocalOnlyUrl } from '../qr/tableQrUrl';
@@ -199,42 +200,15 @@ export function ReceiptModal({
 
   const safeItems = Array.isArray(resolvedOrder.items) ? resolvedOrder.items : [];
 
-  // Xavfsiz matematik hisob-kitoblar
-  const calculatedSubTotal = safeItems.reduce((sum, item) => {
-    const price = Number(item?.price ?? item?.variants?.[0]?.price ?? 0) || 0;
-    const qty = Number(item?.quantity ?? item?.qty ?? 1) || 0;
-    return sum + (price * qty);
-  }, 0);
-
-  const subTotal = Number(
-    resolvedOrder.subTotal ?? resolvedOrder.subtotal ?? calculatedSubTotal
-  ) || 0;
-
-  const isTakeaway = resolvedOrder.table === 'Olib ketish';
-  const serviceFeePercent = isTakeaway
-    ? 0
-    : Number(
-        resolvedOrder.serviceFeePercent ?? 
-        resolvedOrder.serviceFee ?? 
-        serviceFee
-      ) || 0;
-
-  const serviceFeeAmount = Number(
-    resolvedOrder.serviceFeeAmount ?? Math.round((subTotal * serviceFeePercent) / 100)
-  ) || 0;
-
-  const discountAmount = Number(
-    resolvedOrder.discountAmount ?? resolvedOrder.discount ?? 0
-  ) || 0;
-
-  const usedBonus = Number(resolvedOrder.usedBonus ?? 0) || 0;
-  const earnedBonus = Number(resolvedOrder.earnedBonus ?? 0) || 0;
-
-  const finalTotal = Number(
-    resolvedOrder.finalTotal ?? 
-    resolvedOrder.total ?? 
-    Math.max(0, subTotal + serviceFeeAmount - discountAmount - usedBonus)
-  ) || 0;
+  // Summa: chekda saqlangani, bo'lmasa calcOrderTotals (src/utils/orderTotals.ts -> receiptTotals)
+  const rt = receiptTotals(resolvedOrder, null, serviceFee);
+  const subTotal = rt.subTotal;
+  const serviceFeePercent = rt.serviceFeePercent;
+  const serviceFeeAmount = rt.serviceFeeAmount;
+  const discountAmount = rt.manualDiscount;
+  const usedBonus = rt.usedBonusAmount;
+  const earnedBonus = rt.earnedCashback;
+  const finalTotal = rt.finalTotal;
 
   const waiterLabel = resolvedOrder.waiterName || resolvedOrder.waiter || 'Ofitsiant';
   const dateLabel = resolvedOrder.date || new Date().toLocaleDateString();
@@ -284,6 +258,7 @@ export function ReceiptModal({
     `------------------------`,
     `Taomlar: ${subTotal.toLocaleString()} so'm`,
     serviceFeeAmount > 0 ? `Xizmat (${serviceFeePercent}%): +${serviceFeeAmount.toLocaleString()} so'm` : null,
+    rt.promoDiscount > 0 ? `Promo-kod ${rt.promoCode}: -${rt.promoDiscount.toLocaleString()} so'm` : null,
     discountAmount > 0 ? `Chegirma: -${discountAmount.toLocaleString()} so'm` : null,
     `💰 *JAMI TO'LOV: ${finalTotal.toLocaleString()} so'm* (${paymentMethod})`,
     `\nTashrifingiz uchun rahmat! 😊`
@@ -387,6 +362,13 @@ export function ReceiptModal({
             <div className="flex justify-between">
               <span>Xizmat haqi ({serviceFeePercent}%):</span>
               <span className="font-bold">+ {serviceFeeAmount.toLocaleString()} so'm</span>
+            </div>
+          )}
+
+          {rt.promoDiscount > 0 && (
+            <div className="flex justify-between text-red-600 font-bold">
+              <span>Promo-kod {rt.promoCode}:</span>
+              <span>- {rt.promoDiscount.toLocaleString()} so'm</span>
             </div>
           )}
 

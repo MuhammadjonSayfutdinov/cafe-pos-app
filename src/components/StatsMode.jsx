@@ -7,6 +7,7 @@ import StatsLossReport from './StatsLossReport';
 import PrintReceiptModal from './PrintReceiptModal';
 import { getRecordTimeMs } from '../utils/dates';
 import { CLOSED_ORDER_STATUSES, ORDER_STATUS, PAYMENT_METHOD } from '../constants/orderStatus';
+import { calcOrderTotals } from '../utils/orderTotals';
 import { getTelegramConfig, sendTelegramMessage, escapeHtml } from '../utils/telegramNotifier';
 import { notify, confirmAsync } from '../utils/notify';
 import { CloseShiftModal } from './ShiftPanel';
@@ -336,14 +337,8 @@ export default function StatsMode({
     if (!order) return 0;
     if (order.subTotal !== undefined) return Number(order.subTotal) || 0;
     if (order.subtotal !== undefined) return Number(order.subtotal) || 0;
-    if (Array.isArray(order.items)) {
-      return order.items.reduce((sum, it) => {
-        const p = Number(it?.price ?? it?.variants?.[0]?.price ?? 0) || 0;
-        const q = Number(it?.quantity ?? it?.qty ?? 1) || 0;
-        return sum + (p * q);
-      }, 0);
-    }
-    return 0;
+    // Summa yozilmagan eski chek: yagona hisob calcOrderTotals
+    return calcOrderTotals({ items: order.items }).subTotal;
   };
 
   const getOrderFinalAmount = (order) => {

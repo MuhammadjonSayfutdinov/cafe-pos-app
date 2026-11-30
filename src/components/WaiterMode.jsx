@@ -5,19 +5,24 @@ import WaiterMenu from './WaiterMenu';
 import WaiterCart from './WaiterCart';
 import WaiterActionModals from './WaiterActionModals';
 import DeliveryOrderModal from './DeliveryOrderModal';
+import OrderTypeBoard, { OrderTypeTabs, typeAlerts } from './OrderTypeBoard';
+import WaiterDraftsPanel from './WaiterDraftsPanel';
 import { collectTableCalls } from './WaiterCallsPanel';
 import { markUnsavedWork } from '../pwa/update';
-import { orderTotalsFields, getItemQty } from '../utils/orderTotals';
+import { calcOrderTotals, orderTotalsFields, getItemQty } from '../utils/orderTotals';
+import { countOpenByType, orderTypeOfTable } from '../utils/orderType';
+import { DRAFTS_KEY, findDraftFor, pruneDrafts, removeDraft, restoreDraftCart, saveDraft, unsentItems } from '../utils/drafts';
 import { getPinLockRemainingMs, registerPinFailure, resetPinGuard } from '../utils/pinGuard';
 import {
   CLOSED_ORDER_STATUSES,
   DELIVERY_STATUS,
   ORDER_STATUS,
   ORDER_TYPE,
+  TAKEAWAY_TABLE,
   isDeliveryOrder,
   isDeliveryTable
 } from '../constants/orderStatus';
-import { buildDeliveryFeeItem, getDeliveryStatus, nextDeliveryTable } from '../utils/delivery';
+import { buildDeliveryFeeItem, nextDeliveryTable } from '../utils/delivery';
 import { sendTelegramLines, escapeHtml } from '../utils/telegramNotifier';
 import { notify, confirmAsync } from '../utils/notify';
 import { newId } from '../utils/ids';
@@ -197,6 +202,13 @@ export default function WaiterMode({
   // Yetkazib berish: mijoz ma'lumoti oshxonaga yuborilguncha shu yerda turadi
   const [isDeliveryModalOpen, setIsDeliveryModalOpen] = useState(false);
   const [pendingDelivery, setPendingDelivery] = useState(null);
+
+  // Buyurtma turi bitta joyda: 'dine_in' | 'takeaway' | 'delivery' | 'drafts' (src/utils/orderType.ts)
+  const [boardTab, setBoardTab] = useState('dine_in');
+  // Qoralamalar: yuborilmagan savatchalar, faqat shu qurilmada (src/utils/drafts.ts)
+  const [storedDrafts, setStoredDrafts] = useSticky(DRAFTS_KEY, []);
+  const [activeDraftId, setActiveDraftId] = useState(null);
+  const drafts = useMemo(() => pruneDrafts(storedDrafts, Date.now()), [storedDrafts]);
 
   // Stol ko'chirish va Chek bo'lish modallari
   const [transferOrder, setTransferOrder] = useState(null);
@@ -379,7 +391,8 @@ export default function WaiterMode({
   // =========================================================
   // 5. STOL TANLASH VA SAVATCHA HARAKATLARI
   // =========================================================
-  const handleSelectTable = (tableName, orderId) => {
+  // draft - ro'yxatdan ochilgan qoralama (yuborilmagan taomlari savatchaga qaytadi)
+  const handleSelectTable = (tableName, orderId, draft = null) => {
     setSelectedTable(tableName);
     // Olib ketish: kartadagi chek (yoki yangi chek). Boshqa stol: stolning ochiq cheki
     const takeawayId = isTakeawayTable(tableName) && orderId ? String(orderId) : null;
@@ -399,27 +412,119 @@ export default function WaiterMode({
           !CLOSED_ORDER_STATUSES.includes(o.status)
       );
 
+    // Shu chek (yoki bo'sh stol) uchun saqlangan qoralama bo'lsa - o'zi tiklanadi
+    const restore = draft || findDraftFor(drafts, {
+      orderType: orderTypeOfTable(tableName),
+      table: tableName,
+      orderId: existing ? existing.id : null
+    });
+    setActiveDraftId(restore ? restore.id : null);
+
     // Savatcha = chekdagi qatorlar (sentQty = chekdagi porsiya). Qator kaliti chek yozuvidagi bilan
     // bir xil (lineIdOf): yuborilganda eski taom yangi qator bo'lib ikkilanib qolmaydi
-    setCart(existing ? rebaseCart([], existing) : []);
+    setCart(restore ? restoreDraftCart(restore, existing || null) : (existing ? rebaseCart([], existing) : []));
+    if (restore && !draft) {
+      notify(`💾 ${tableName}: qoralama tiklandi (yuborilmagan taomlar savatchada)`);
+    }
   };
 
-  // Stol ekranidan chiqish (yetkazish uchun kiritilgan, lekin yuborilmagan ma'lumot ham tozalanadi)
-  const closeSelectedTable = () => {
+  // Yuborilmagan taomlarni qoralamaga yozish (savatcha bo'shasa - qoralama o'chadi)
+  const persistDraft = (snapshot) => {
+    const { table, order, cartList, delivery, draftId } = snapshot;
+    if (!table) return null;
+    const orderType = orderTypeOfTable(table);
+    let saved = null;
+    setStoredDrafts(prev => {
+      const res = saveDraft(prev, {
+        orderType,
+        table,
+        orderId: order ? order.id : null,
+        label: order ? orderLabel(order) : table,
+        delivery: orderType === 'delivery' ? (order?.delivery || delivery || null) : null,
+        cart: cartList,
+        waiter: currentUser?.name || ''
+      }, Date.now(), draftId);
+      saved = res.draft;
+      return res.drafts;
+    });
+    return saved;
+  };
+
+  const draftSnapshot = () => ({
+    table: selectedTable,
+    order: currentTableOrder,
+    cartList: cart,
+    delivery: pendingDelivery && pendingDelivery.table === selectedTable ? pendingDelivery : null,
+    draftId: activeDraftId
+  });
+
+  // Ekrandan chiqib ketsa ham (avto-qulf, boshqa bo'lim) yuborilmagan taom yo'qolmasin
+  const latestSnapshotRef = useRef(null);
+  latestSnapshotRef.current = draftSnapshot();
+  const persistDraftRef = useRef(persistDraft);
+  persistDraftRef.current = persistDraft;
+  useEffect(() => () => {
+    const snap = latestSnapshotRef.current;
+    if (snap && snap.table && unsentItems(snap.cartList).length > 0) persistDraftRef.current(snap);
+  }, []);
+
+  // Stol ekranidan chiqish. Yuborilmagan taom bo'lsa - qoralamaga (keepDraft: false - oshxonaga yuborildi)
+  const closeSelectedTable = ({ keepDraft = true } = {}) => {
+    if (keepDraft && selectedTable) {
+      const portions = unsentItems(cart).reduce((s, it) => s + getItemQty(it), 0);
+      const saved = persistDraft(draftSnapshot());
+      if (saved && portions > 0) {
+        notify(`💾 Yuborilmagan ${portions} porsiya qoralamaga saqlandi ("💾 Qoralamalar")`);
+      }
+    }
     setSelectedTable(null);
     setSelectedOrderId(null);
     setCart([]);
     setPendingDelivery(null);
+    setActiveDraftId(null);
+  };
+
+  // Ro'yxatdan qoralamani ochish: chek ochiq bo'lsa unga dozakaz, yopilgan bo'lsa - yangi chek
+  const handleOpenDraft = (draft) => {
+    if (!draft) return;
+    const order = draft.orderId
+      ? safeOrders.find(o => o && String(o.id) === String(draft.orderId) && !CLOSED_ORDER_STATUSES.includes(o.status))
+      : null;
+    if (draft.orderId && !order) {
+      notify(draft.orderType === 'dine_in'
+        ? `ℹ️ ${draft.label || draft.table} cheki yopilgan: taomlar stolning hozirgi (yoki yangi) chekiga qo'shiladi, tekshirib yuboring`
+        : `ℹ️ ${draft.label || draft.table} cheki yopilgan: taomlar yangi chek sifatida yuboriladi`);
+    }
+    if (draft.orderType === 'delivery') {
+      if (order) {
+        handleSelectTable(order.table, order.id, draft);
+        return;
+      }
+      if (!draft.delivery || !draft.delivery.phone) {
+        notify("⚠️ Qoralamada mijoz ma'lumoti yo'q: \"🛵 Yangi yetkazish\" ni bosing");
+        return;
+      }
+      const table = nextDeliveryTable(safeOrders);
+      handleSelectTable(table, null, draft);
+      setPendingDelivery({ ...draft.delivery, table });
+      return;
+    }
+    if (draft.orderType === 'takeaway') {
+      handleSelectTable(TAKEAWAY_TABLE, order ? order.id : null, draft);
+      return;
+    }
+    handleSelectTable(order ? order.table : draft.table, null, draft);
+  };
+
+  const handleDeleteDraft = async (draft) => {
+    if (!draft) return;
+    if (!await confirmAsync(`"${draft.label || draft.table}" qoralamasini o'chiramizmi? Yuborilmagan taomlar o'chadi.`)) return;
+    setStoredDrafts(prev => removeDraft(prev, draft.id));
   };
 
   // =========================================================
   // 5.1 🛵 YETKAZIB BERISH (KURYER) BUYURTMALARI
   // =========================================================
-  const openDeliveryOrders = useMemo(
-    () => safeOrders.filter(o => o && isDeliveryOrder(o) && !CLOSED_ORDER_STATUSES.includes(o.status)),
-    [safeOrders]
-  );
-
   // Mijoz ma'lumoti kiritildi -> "Yetkazish #N" joyi ochiladi, taomlar oddiy menyudan tanlanadi
   const handleStartDelivery = (info) => {
     const table = nextDeliveryTable(safeOrders);
@@ -427,6 +532,10 @@ export default function WaiterMode({
     handleSelectTable(table);
     setPendingDelivery({ ...info, table });
   };
+
+  // Buyurtma turi bo'yicha ochiq cheklar soni va oshxona xabarlari (tepadagi tanlov uchun)
+  const typeCounts = useMemo(() => countOpenByType(safeOrders), [safeOrders]);
+  const typeAlertCounts = useMemo(() => typeAlerts(safeOrders), [safeOrders]);
 
   const selectedDeliveryInfo = currentTableOrder?.delivery
     || (pendingDelivery && pendingDelivery.table === selectedTable ? pendingDelivery : null);
@@ -441,15 +550,14 @@ export default function WaiterMode({
   const cartStats = useMemo(() => {
     let portions = 0;
     let newPortions = 0;
-    let subTotal = 0;
     cart.forEach(c => {
       if (!c) return;
-      const q = Number(c.quantity ?? c.qty ?? 1) || 0;
+      const q = getItemQty(c);
       portions += q;
       newPortions += Math.max(0, q - (Number(c.sentQty) || 0));
-      subTotal += (Number(c.price) || 0) * q;
     });
-    return { portions, newPortions, subTotal };
+    // Summa - yagona joy calcOrderTotals
+    return { portions, newPortions, subTotal: calcOrderTotals({ items: cart }).subTotal };
   }, [cart]);
 
   const openMobilePanel = (panel) => {
@@ -851,6 +959,8 @@ export default function WaiterMode({
         customerName: delivery ? delivery.customerName : (activeBooking?.customerName || ''),
         customerPhone: delivery ? delivery.phone : (activeBooking?.customerPhone || ''),
         depositPaid: Number(activeBooking?.depositAmount || 0),
+        // Buyurtma turi (zalda / olib ketish / yetkazish): src/utils/orderType.ts
+        orderType: orderTypeOfTable(selectedTable),
         // Olib ketish: kunlik raqam (bir vaqtda bir nechta ochiq chek, "Olib ketish #3")
         ...(isTakeawayTable(selectedTable) ? { takeawayNo: nextTakeawayNo(safeOrders, nowMs) } : {}),
         ...(delivery ? {
@@ -911,7 +1021,15 @@ export default function WaiterMode({
       });
     }
 
-    closeSelectedTable();
+    // Yuborildi: shu chekning qoralamasi kerak emas
+    const sentDraft = activeDraftId || findDraftFor(drafts, {
+      orderType: orderTypeOfTable(selectedTable),
+      table: selectedTable,
+      orderId: currentTableOrder ? currentTableOrder.id : null
+    })?.id;
+    if (sentDraft) setStoredDrafts(prev => removeDraft(prev, sentDraft));
+
+    closeSelectedTable({ keepDraft: false });
   };
 
   const handleMarkAsDelivered = () => {
@@ -1233,88 +1351,80 @@ export default function WaiterMode({
   return (
     <div className="max-w-7xl mx-auto pb-8">
       {!selectedTable && (
-        <div className="mb-4 bg-white dark:bg-gray-800 p-3 rounded-3xl shadow-xs border border-orange-100 dark:border-orange-900/50 flex flex-col sm:flex-row sm:items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setIsDeliveryModalOpen(true)}
-            className="shrink-0 px-4 py-3 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white font-black text-sm shadow-md shadow-orange-500/25 flex items-center justify-center gap-2 transition active:scale-95"
-          >
-            <span>🛵</span> Yangi yetkazish
-          </button>
-          {openDeliveryOrders.length === 0 ? (
-            <p className="text-xs font-bold text-gray-400">
-              Telefon orqali buyurtma: mijoz manzilini yozing, taomlarni tanlang. Kuryer o'z bo'limida ko'radi.
-            </p>
-          ) : (
-            <div className="flex gap-2 overflow-x-auto hide-scrollbar pb-0.5">
-              {openDeliveryOrders.map(o => {
-                const st = getDeliveryStatus(o);
-                const label = st === DELIVERY_STATUS.ON_WAY
-                  ? "🛵 yo'lda"
-                  : st === DELIVERY_STATUS.DELIVERED
-                  ? '✅ yetkazildi'
-                  : o.delivery?.courier
-                  ? `👤 ${o.delivery.courier}`
-                  : '⏳ kuryer kutmoqda';
-                return (
-                  <button
-                    key={o.id}
-                    type="button"
-                    onClick={() => handleSelectTable(o.table)}
-                    className="shrink-0 text-left px-3 py-2 rounded-2xl bg-orange-50 dark:bg-gray-900 border border-orange-200 dark:border-gray-700 hover:border-orange-400 transition active:scale-95"
-                  >
-                    <span className="block font-black text-xs text-gray-900 dark:text-white whitespace-nowrap">
-                      {o.table} • {o.status}
-                    </span>
-                    <span className="block text-[11px] font-bold text-gray-500 whitespace-nowrap max-w-[220px] truncate">
-                      {label} • {o.delivery?.customerName || o.delivery?.phone || ''}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <OrderTypeTabs
+          value={boardTab}
+          onChange={setBoardTab}
+          counts={typeCounts}
+          alerts={typeAlertCounts}
+          draftsCount={drafts.length}
+        />
       )}
 
       {!selectedTable ? (
-        <WaiterTableGrid
-          tables={safeTables}
-          orders={safeOrders}
-          reservations={reservations}
-          tableTimers={tableTimers}
-          selectedTable={selectedTable}
-          selectedOrderId={selectedOrderId}
-          onSelectTable={handleSelectTable}
-          calledTables={calledTables}
-          onClearTableCall={handleClearTableCall}
-          onOpenTransferModal={ord => {
-            setTransferOrder(ord);
-            setTargetTransferTable(freeTablesForAction[0] || '');
-          }}
-          onOpenSplitModal={ord => {
-            setSplitOrder(ord);
-            setSplitTargetTable(freeTablesForAction[0] || '');
-            setSplitQuantities({});
-          }}
-          onOpenQrModal={tbl => setQrModalTable(tbl)}
-          onSaveReservation={handleSaveReservation}
-          onCancelReservation={handleCancelReservation}
-          onConvertReservationToOrder={handleConvertReservationToOrder}
-          onStartTableTimer={handleStartTableTimer}
-          onPauseResumeTableTimer={handlePauseResumeTableTimer}
-          onFinishTimerAndAddToOrder={handleFinishTimerAndAddToOrder}
-          onCancelTableTimer={handleCancelTableTimer}
-        />
+        boardTab === 'takeaway' ? (
+          <OrderTypeBoard
+            type="takeaway"
+            orders={safeOrders}
+            onSelect={o => handleSelectTable(TAKEAWAY_TABLE, o.id)}
+            onNew={() => handleSelectTable(TAKEAWAY_TABLE, null)}
+            newLabel="Yangi olib ketish cheki"
+            newHint="Har mijozga alohida chek (#1, #2 ...), xizmat haqi olinmaydi"
+          />
+        ) : boardTab === 'delivery' ? (
+          <OrderTypeBoard
+            type="delivery"
+            orders={safeOrders}
+            onSelect={o => handleSelectTable(o.table)}
+            onNew={() => setIsDeliveryModalOpen(true)}
+            newLabel="Yangi yetkazish"
+            newHint="Telefon orqali buyurtma: mijoz manzilini yozing, taomlarni tanlang. Kuryer o'z bo'limida ko'radi."
+          />
+        ) : boardTab === 'drafts' ? (
+          <WaiterDraftsPanel
+            drafts={drafts}
+            onOpen={handleOpenDraft}
+            onDelete={handleDeleteDraft}
+          />
+        ) : (
+          <WaiterTableGrid
+            tables={safeTables}
+            orders={safeOrders}
+            reservations={reservations}
+            tableTimers={tableTimers}
+            selectedTable={selectedTable}
+            selectedOrderId={selectedOrderId}
+            onSelectTable={handleSelectTable}
+            calledTables={calledTables}
+            onClearTableCall={handleClearTableCall}
+            onOpenTransferModal={ord => {
+              setTransferOrder(ord);
+              setTargetTransferTable(freeTablesForAction[0] || '');
+            }}
+            onOpenSplitModal={ord => {
+              setSplitOrder(ord);
+              setSplitTargetTable(freeTablesForAction[0] || '');
+              setSplitQuantities({});
+            }}
+            onOpenQrModal={tbl => setQrModalTable(tbl)}
+            onSaveReservation={handleSaveReservation}
+            onCancelReservation={handleCancelReservation}
+            onConvertReservationToOrder={handleConvertReservationToOrder}
+            onStartTableTimer={handleStartTableTimer}
+            onPauseResumeTableTimer={handlePauseResumeTableTimer}
+            onFinishTimerAndAddToOrder={handleFinishTimerAndAddToOrder}
+            onCancelTableTimer={handleCancelTableTimer}
+            includeTakeaway={false}
+          />
+        )
       ) : (
         <div className="space-y-4 animate-fade-in">
           <div className="bg-white dark:bg-gray-800 p-4 rounded-3xl shadow-xs border border-gray-100 dark:border-gray-700 flex justify-between items-center">
             <button
               type="button"
-              onClick={closeSelectedTable}
+              onClick={() => closeSelectedTable()}
               className="px-5 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 text-gray-800 dark:text-white font-black text-xs sm:text-sm flex items-center gap-2 transition active:scale-95"
             >
-              <span>⬅️</span> Zaldagi stollarga qaytish
+              <span>⬅️</span> {isTakeawayTable(selectedTable) ? 'Olib ketish cheklari' : isDeliveryTable(selectedTable) ? 'Yetkazishlar' : 'Zaldagi stollar'}
             </button>
 
             <div className="text-right min-w-0">
@@ -1416,7 +1526,9 @@ export default function WaiterMode({
                 onLockPreCheck={handleLockAndPrintPreCheck}
                 onCancelEntireOrder={handleCancelEntireOrder}
                 reduceNeedsPin={isPinRuleOn(pinRules, 'waiterReduceItem')}
-                onBack={closeSelectedTable}
+                onBack={() => closeSelectedTable()}
+                onSaveDraft={() => closeSelectedTable()}
+                unsentPortions={cartStats.newPortions}
               />
             </div>
           </div>

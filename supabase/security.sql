@@ -204,7 +204,9 @@ as $$
 $$;
 
 -- Shu qurilmaga ko'rinmaydigan to'plamlar. '*' - hech narsa ko'rinmaydi (tasdiqlanmagan qurilma).
--- Mijozlar (telefon raqamlari), xarajatlar, smenalar, ombor tarixi va audit jurnali - faqat ruxsati borlarga
+-- Mijozlar (telefon raqamlari), xarajatlar, smenalar, ombor tarixi va audit jurnali - faqat ruxsati borlarga.
+-- Promo-kodlar va kuponlar (pos_promos) - faqat kassir va "Kassa" / "Tizim sozlamalari" huquqli admin
+-- (ofitsiant, oshpaz, kuryer, omborchi kupon kodlarini ko'rmaydi)
 create or replace function public.pos_hidden_collections()
 returns text[]
 language plpgsql stable security definer set search_path = public
@@ -213,7 +215,7 @@ declare
   d   pos_devices;
   a   jsonb;
   v_role text;
-  v_hidden text[] := array['pos_customers', 'pos_expenses', 'pos_shifts', 'pos_inv_logs', 'pos_audit_logs'];
+  v_hidden text[] := array['pos_customers', 'pos_expenses', 'pos_shifts', 'pos_inv_logs', 'pos_audit_logs', 'pos_promos'];
 begin
   select * into d from pos_devices where session_id = pos_session_id();
   if d.session_id is null or d.status <> 'trusted' then
@@ -230,7 +232,7 @@ begin
   if v_role = 'cashier' then
     return array['pos_inv_logs', 'pos_audit_logs'];
   elsif v_role = 'warehouse' then
-    return array['pos_customers', 'pos_shifts', 'pos_audit_logs'];
+    return array['pos_customers', 'pos_shifts', 'pos_audit_logs', 'pos_promos'];
   elsif v_role = 'admin' then
     if coalesce((a ->> 'owner')::boolean, false) then
       return '{}';
@@ -243,6 +245,9 @@ begin
     end if;
     if pos_actor_right(a, 'warehouse') or pos_actor_right(a, 'stats') then
       v_hidden := array_remove(array_remove(v_hidden, 'pos_inv_logs'), 'pos_expenses');
+    end if;
+    if pos_actor_right(a, 'cashier') or pos_actor_right(a, 'settings') then
+      v_hidden := array_remove(v_hidden, 'pos_promos');
     end if;
     return v_hidden;
   end if;
@@ -677,6 +682,12 @@ begin
       return null; -- takroriy yuborish (internet uzilib, qayta urinish)
     end if;
     return 'audit_append_only';
+  end if;
+
+  if p_collection = 'pos_promos' then
+    -- Promo-kod va kuponni yaratish, o'zgartirish, o'chirish - "Tizim sozlamalari" huquqi bor admin.
+    -- Kassir kodni faqat qo'llaydi: ishlatilgani chekka yoziladi (pos_orders), bu yozuvga emas
+    return case when pos_actor_right(p_actor, 'settings') then null else 'promo_right' end;
   end if;
 
   if p_collection = 'pos_orders' and p_deleted and v_old is not null then

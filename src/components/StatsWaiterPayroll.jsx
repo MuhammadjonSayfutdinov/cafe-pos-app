@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { getRecordTimeMs } from '../utils/dates';
 import { ORDER_STATUS } from '../constants/orderStatus';
+import { receiptTotals } from '../utils/orderTotals';
 import { localWrite } from '../sync/engine';
 
 // =========================================================
@@ -214,17 +215,11 @@ export default function StatsWaiterPayroll({
       }
 
       const items = Array.isArray(order.items) ? order.items : [];
-      const calcSub = items.reduce((s, it) => {
-        const p = Number(it?.price ?? it?.variants?.[0]?.price ?? 0) || 0;
-        const q = Number(it?.quantity ?? it?.qty ?? 1) || 0;
-        return s + p * q;
-      }, 0);
-
-      const sub = Number(order.subTotal ?? order.subtotal ?? calcSub) || 0;
-      const isTakeaway = order.table === 'Olib ketish';
-      const pct = isTakeaway ? 0 : Number(order.serviceFeePercent ?? order.serviceFee ?? serviceFee) || 0;
-      const feeAmt = Number(order.serviceFeeAmount ?? Math.round((sub * pct) / 100)) || 0;
-      const finalAmt = Number(order.finalTotal ?? order.total ?? (sub + feeAmt)) || 0;
+      // Chekda saqlangan summa, yo'q bo'lsa calcOrderTotals (olib ketish va yetkazishda xizmat haqi 0)
+      const rt = receiptTotals(order, null, serviceFee);
+      const sub = rt.subTotal;
+      const feeAmt = rt.serviceFeeAmount;
+      const finalAmt = rt.finalTotal;
       const portions = items.reduce((s, it) => s + (Number(it?.quantity ?? it?.qty ?? 1) || 0), 0);
 
       const dayKey = toDateInputStr(new Date(parseRecordTimeMs(order)));

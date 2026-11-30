@@ -34,6 +34,7 @@ const REASON_TEXT = {
   categories_right: '"Kategoriyalar" huquqi kerak',
   stats_right: '"Statistika" huquqi kerak',
   settings_right: '"Tizim sozlamalari" huquqi kerak',
+  promo_right: 'Promo-kod: "Tizim sozlamalari" huquqi kerak',
   bad_row: "noto'g'ri yozuv"
 };
 

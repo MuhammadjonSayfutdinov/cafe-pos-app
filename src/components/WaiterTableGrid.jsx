@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { CLOSED_ORDER_STATUSES, KITCHEN_ORDER_STATUSES, ORDER_STATUS } from '../constants/orderStatus';
 import { kitchenSummary, unackedRejections } from '../utils/kitchenFlow';
 import { openTakeawayOrders, orderLabel } from '../utils/takeaway';
+import { calcOrderTotals } from '../utils/orderTotals';
 import { notify } from '../utils/notify';
 
 // =========================================================
@@ -35,7 +36,9 @@ export default function WaiterTableGrid({
   onStartTableTimer,
   onPauseResumeTableTimer,
   onFinishTimerAndAddToOrder,
-  onCancelTableTimer
+  onCancelTableTimer,
+  // false: "Olib ketish" kartalari bu yerda ko'rsatilmaydi (ofitsiant ekranida o'z bo'limi bor: OrderTypeBoard)
+  includeTakeaway = true
 }) {
   // =========================================================
   // 1. FILTR, QIDIRUV VA JONLI VAQT STATE'LARI
@@ -74,8 +77,9 @@ export default function WaiterTableGrid({
     const base = Array.isArray(tables) && tables.length > 0
       ? tables
       : Array.from({ length: 15 }, (_, i) => `${i + 1}-Stol`);
+    if (!includeTakeaway) return base.filter(t => t !== 'Olib ketish');
     return base.includes('Olib ketish') ? base : ['Olib ketish', ...base];
-  }, [tables]);
+  }, [tables, includeTakeaway]);
 
   const safeOrders = Array.isArray(orders) ? orders : [];
   const safeReservations = reservations && typeof reservations === 'object' ? reservations : {};
@@ -144,11 +148,7 @@ export default function WaiterTableGrid({
       const timerLive = computeTimerLiveStats(timerRaw);
 
       const items = Array.isArray(activeOrder?.items) ? activeOrder.items : [];
-      const orderSubTotal = items.reduce((sum, it) => {
-        const p = Number(it?.price ?? it?.variants?.[0]?.price ?? 0) || 0;
-        const q = Number(it?.quantity ?? it?.qty ?? 1) || 0;
-        return sum + p * q;
-      }, 0);
+      const orderSubTotal = calcOrderTotals({ items }).subTotal;
 
       const hasCall = Boolean(activeOrder?.hasCall) || Boolean(calledTables?.has?.(tableName));
       const isBusy = Boolean(activeOrder);
