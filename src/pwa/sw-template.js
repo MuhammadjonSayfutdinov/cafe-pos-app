@@ -109,6 +109,12 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/version.json') return;
 
   if (req.mode === 'navigate') {
+    // Yangi versiyaga o'tish (src/pwa/update.js, ?_upd=): faqat internetdan, keshdan faqat internet yo'q bo'lsa.
+    // Aks holda sekin internetda eski sahifa keshdan berilib, telefon yangilanmay qolardi
+    if (url.searchParams.has('_upd')) {
+      event.respondWith(fetch(req).catch(() => cachedPage().then((hit) => hit || Response.error())));
+      return;
+    }
     event.respondWith(networkFirstWithTimeout(req));
     return;
   }

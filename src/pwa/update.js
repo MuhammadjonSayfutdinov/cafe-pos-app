@@ -26,6 +26,8 @@ const RESUME_KEY = 'pos_update_resume'; // sessionStorage: yangilangach qaysi xo
 const RESUME_MAX_AGE_MS = 60 * 1000;
 const RELOAD_GUARD_KEY = 'pos_update_reloaded'; // bir versiya uchun cheksiz qayta yuklanmaslik
 const RELOAD_GUARD_MS = 10 * 60 * 1000;
+// Yangilash uchun qayta yuklashda manzilga qo'shiladi (sw-template.js), sahifa ochilgach olib tashlanadi
+const UPDATE_PARAM = '_upd';
 
 let mode = 'staff';
 let started = false;
@@ -156,9 +158,38 @@ export function trySafeApply() {
   if (!isHidden() && idleMs() >= IDLE_WORKING_MS) applyUpdate();
 }
 
-export function applyUpdate() {
+// Yangi service worker o'rnatilib, ishga tushishini kutadi (ko'pi bilan timeoutMs).
+// Aks holda sahifa eski service worker qo'lida qayta yuklanadi va sekin internetda u eski sahifani
+// keshdan berib qo'yadi: telefon yangilanmay qolardi.
+async function waitForNewServiceWorker(timeoutMs = 20000) {
+  const reg = swRegistration;
+  if (!reg || typeof navigator === 'undefined' || !navigator.serviceWorker?.controller) return;
+  try {
+    await Promise.race([reg.update(), new Promise(r => setTimeout(r, timeoutMs))]);
+  } catch {
+    // sw.js ni olib bo'lmadi: baribir qayta yuklaymiz
+  }
+  const pending = reg.installing || reg.waiting;
+  if (!pending) return;
+  if (pending.state === 'installed') pending.postMessage('SKIP_WAITING');
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs);
+    const check = () => {
+      if (pending.state === 'installed') pending.postMessage('SKIP_WAITING');
+      if (pending.state === 'activated' || pending.state === 'redundant') {
+        clearTimeout(timer);
+        resolve();
+      }
+    };
+    pending.addEventListener('statechange', check);
+    check();
+  });
+}
+
+export async function applyUpdate() {
   if (applying) return;
   applying = true;
+  await waitForNewServiceWorker();
   try {
     window.sessionStorage.setItem(RELOAD_GUARD_KEY, JSON.stringify({ build: state.latestBuild, at: Date.now() }));
     if (session && !screenLocked) {
@@ -169,7 +200,14 @@ export function applyUpdate() {
   } catch {
     // sessionStorage yo'q: xodim PIN bilan qayta kiradi
   }
-  window.location.reload();
+  // UPDATE_PARAM: service worker sahifani faqat internetdan oladi (keshdagi eski sahifa emas)
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set(UPDATE_PARAM, String(state.latestBuild || Date.now()));
+    window.location.replace(url.toString());
+  } catch {
+    window.location.reload();
+  }
 }
 
 // "Yangilash" tugmasi
@@ -188,6 +226,17 @@ export function startUpdateChecks(options = {}) {
   if (started || typeof window === 'undefined') return;
   started = true;
   mode = options.mode === 'customer' ? 'customer' : 'staff';
+
+  // Yangilanishdan keyin manzildagi belgini olib tashlaymiz (o'rnatilgan ilova shu manzilni eslab qolmasin)
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has(UPDATE_PARAM)) {
+      url.searchParams.delete(UPDATE_PARAM);
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    }
+  } catch {
+    // eski brauzer: belgi manzilda qoladi, zarari yo'q
+  }
 
   const onActivity = () => {
     lastActivityAt = Date.now();
