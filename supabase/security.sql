@@ -17,6 +17,9 @@
 --     (ofitsiant, oshpaz, kuryer ko'rmaydi; kassir - mijoz, xarajat, smena; admin - huquqlariga qarab).
 --  4. Yozish faqat server funksiyalari orqali (pos_push_records, pos_push_kv): xodimlar, menyu narxi
 --     va sozlamalarni faqat huquqi bor admin o'zgartiradi; audit jurnaliga faqat qo'shiladi.
+--  5. Kiosk (kafe ichidagi mijoz ekrani, 9-bo'lim): kafe hisobiga ulanmaydi, ekranidagi 6 raqamli ulash kodini
+--     Ega yoki "Tizim sozlamalari" huquqli admin "🖥️ Kiosklar" da kiritadi. Kiosk hech narsa o'qiy olmaydi va
+--     yoza olmaydi: faqat menyu va yangi buyurtma (supabase/kiosk.sql). Bloklansa darhol to'xtaydi.
 --
 -- Diqqat: avval dasturning yangi versiyasi barcha qurilmalarga yetib borsin (sarlavhadagi versiya),
 -- keyin shu faylni ishga tushiring. Eski versiyadagi qurilma yangilanmaguncha yoza olmaydi.
@@ -47,6 +50,18 @@ create table if not exists public.pos_devices (
   probe_count     integer     not null default 0,
   probe_window    timestamptz
 );
+
+-- Kiosk (6-bosqich, 4-qadam): kafe ichidagi mijoz ekrani ham shu jadvalda, lekin kafe hisobiga ulanmaydi.
+--  kind = 'kiosk', session_id - server bergan tasodifiy id (Supabase sessiyasi emas), kiosk_token_hash - kioskdagi
+--  maxfiy kalitning xeshi. Holat: pending (ulash kodi ekranda) -> kiosk (admin tasdiqladi) -> revoked.
+--  Kiosk holati hech qachon 'trusted' bo'lmaydi: xodim qurilmasi tekshiruvlari (status = 'trusted') uni o'tkazmaydi
+alter table public.pos_devices add column if not exists kind text not null default 'staff';
+alter table public.pos_devices add column if not exists kiosk_token_hash text;
+alter table public.pos_devices add column if not exists pair_code text;
+alter table public.pos_devices add column if not exists pair_until timestamptz;
+alter table public.pos_devices add column if not exists kiosk_layout text not null default 'auto';
+create unique index if not exists pos_devices_kiosk_token_idx on public.pos_devices (kiosk_token_hash)
+  where kiosk_token_hash is not null;
 
 create table if not exists public.pos_staff_secrets (
   user_id        text        primary key,
@@ -874,7 +889,7 @@ declare
   v_first boolean;
   d       pos_devices;
 begin
-  if v_sid is null then
+  if v_sid is null or exists (select 1 from pos_devices where session_id = v_sid and kind = 'kiosk') then
     return jsonb_build_object('installed', true, 'status', 'no_session');
   end if;
   -- Yangi kafe (hali ishonchli qurilma ham, PIN ham yo'q): birinchi qurilma o'zi ishonchli
@@ -1143,6 +1158,7 @@ begin
       'current', d.session_id = pos_session_id()
     ) order by (d.status = 'pending') desc, d.last_seen_at desc)
     from pos_devices d
+   where d.kind = 'staff'  -- kiosklar alohida: pos_kiosk_list
   ), '[]'::jsonb));
 end;
 $$;
@@ -1161,6 +1177,9 @@ begin
   end if;
   if p_action in ('revoke', 'forget') and p_session = pos_session_id() then
     return jsonb_build_object('ok', false, 'reason', 'self');
+  end if;
+  if exists (select 1 from pos_devices where session_id = p_session and kind = 'kiosk') then
+    return jsonb_build_object('ok', false, 'reason', 'kiosk'); -- kiosk: pos_kiosk_update
   end if;
   if p_action = 'approve' then
     update pos_devices set status = 'trusted', approved_at = now(), approved_by = v_actor ->> 'name',
@@ -1286,6 +1305,213 @@ grant execute on function public.pos_staff_logout() to authenticated;
 grant execute on function public.pos_pin_available(text, text) to authenticated;
 grant execute on function public.pos_device_list() to authenticated;
 grant execute on function public.pos_device_update(uuid, text, text) to authenticated;
+
+-- ============================================================
+-- 9) Kiosklar (6-bosqich, 4-qadam): qurilma tasdig'i. Menyu va buyurtma - supabase/kiosk.sql
+-- ============================================================
+-- Kiosk kafe hisobiga (email + parol) ulanmaydi: kioskda o'zi yaratgan 64 belgili maxfiy kalit bor, serverda
+-- faqat uning xeshi. Yangi kiosk 'pending' va ekranida 6 raqamli ulash kodi (15 daqiqa). Ega yoki "Tizim sozlamalari"
+-- huquqli admin ishonchli qurilmada shu kodni kiritadi (pos_kiosk_pair) - kiosk 'kiosk' holatiga o'tadi.
+-- Kioskning holati hech qachon 'trusted' emas: u pos_records/pos_kv ni o'qiy olmaydi, pos_push_* ga yoza olmaydi,
+-- xodim PIN'ini tekshira olmaydi. Uning huquqi - faqat kiosk.sql dagi kiosk_menu va kiosk_submit_order.
+
+create or replace function public.pos_kiosk_token_hash(p_token text)
+returns text
+language sql immutable
+as $$ select encode(sha256(convert_to('cafe-kiosk|' || coalesce(p_token, ''), 'UTF8')), 'hex') $$;
+
+-- Ekran uslubi: auto (o'lchamga qarab), portrait (vertikal kiosk), landscape (gorizontal monitor), tablet
+create or replace function public.pos_kiosk_layout(p_layout text)
+returns text
+language sql immutable
+as $$ select case when p_layout in ('auto', 'portrait', 'landscape', 'tablet') then p_layout else 'auto' end $$;
+
+-- Kioskning o'ziga ko'rinadigan holati
+create or replace function public.pos_kiosk_state(d pos_devices)
+returns jsonb
+language sql stable
+as $$
+  select jsonb_build_object(
+    'installed', true,
+    'version', 1,
+    'id', d.session_id,
+    'status', d.status,
+    'code', case when d.status = 'pending' and d.pair_until > now() then d.pair_code end,
+    'code_s', case when d.status = 'pending' and d.pair_until > now()
+                   then ceil(extract(epoch from (d.pair_until - now())))::integer end,
+    'name', d.label,
+    'layout', pos_kiosk_layout(d.kiosk_layout)
+  )
+$$;
+
+-- Tasdiqlangan kiosk (holati 'kiosk') yoki bo'sh yozuv (session_id null). kiosk.sql chaqiradi
+create or replace function public.pos_kiosk_device(p_token text)
+returns pos_devices
+language plpgsql volatile security definer set search_path = public
+as $$
+declare
+  d pos_devices;
+begin
+  if coalesce(p_token, '') !~ '^[0-9a-f]{64}$' then
+    return d;
+  end if;
+  update pos_devices set last_seen_at = now()
+   where kind = 'kiosk' and status = 'kiosk' and kiosk_token_hash = pos_kiosk_token_hash(p_token)
+  returning * into d;
+  return d;
+end;
+$$;
+
+-- Kiosk ochilganda va har bir necha soniyada (kirishsiz): yangi kiosk yoziladi va ulash kodi beriladi,
+-- tasdiqlangani o'z nomi va ekran uslubini oladi, bloklangani - 'revoked'
+create or replace function public.kiosk_hello(p_token text, p_agent text default '')
+returns jsonb
+language plpgsql volatile security definer set search_path = public, extensions
+as $$
+declare
+  v_hash text;
+  v_code text;
+  v_n    integer;
+  i      integer;
+  d      pos_devices;
+begin
+  if coalesce(p_token, '') !~ '^[0-9a-f]{64}$' then
+    raise exception using message = 'Kiosk kaliti noto''g''ri', hint = 'token';
+  end if;
+  v_hash := pos_kiosk_token_hash(p_token);
+  select * into d from pos_devices where kind = 'kiosk' and kiosk_token_hash = v_hash for update;
+  if d.session_id is null then
+    -- 30 daqiqadan beri ko'rinmagan tasdiqlanmagan kiosklar tozalanadi (haqiqiy kiosk har 5 s da so'raydi);
+    -- bir vaqtda 20 tadan ko'p kutib turmaydi
+    delete from pos_devices where kind = 'kiosk' and status = 'pending' and last_seen_at < now() - interval '30 minutes';
+    select count(*) into v_n from pos_devices where kind = 'kiosk' and status = 'pending';
+    if v_n >= 20 then
+      raise exception using message = 'Ulanishni kutayotgan kiosklar juda ko''p. Birozdan keyin qayta urinib ko''ring', hint = 'rate';
+    end if;
+    insert into pos_devices (session_id, kind, status, kiosk_token_hash, user_agent)
+    values (gen_random_uuid(), 'kiosk', 'pending', v_hash, left(coalesce(p_agent, ''), 300))
+    returning * into d;
+  end if;
+  if d.status = 'pending' and (d.pair_code is null or d.pair_until is null or d.pair_until < now() + interval '1 minute') then
+    -- Yangi kod: kutayotgan kiosklar orasida takrorlanmaydi
+    for i in 1..30 loop
+      v_code := lpad(((('x' || encode(gen_random_bytes(4), 'hex'))::bit(32)::bigint) % 1000000)::text, 6, '0');
+      exit when not exists (select 1 from pos_devices
+                             where kind = 'kiosk' and status = 'pending' and pair_code = v_code and pair_until > now());
+    end loop;
+    d.pair_code := v_code;
+    d.pair_until := now() + interval '15 minutes';
+  end if;
+  update pos_devices
+     set last_seen_at = now(), pair_code = d.pair_code, pair_until = d.pair_until,
+         user_agent = coalesce(nullif(left(coalesce(p_agent, ''), 300), ''), user_agent)
+   where session_id = d.session_id
+  returning * into d;
+  return pos_kiosk_state(d);
+end;
+$$;
+
+-- "🖥️ Kiosklar" ro'yxati (tasdiqlangan va bloklangan). Ega yoki "Tizim sozlamalari" huquqli admin
+create or replace function public.pos_kiosk_list()
+returns jsonb
+language plpgsql stable security definer set search_path = public
+as $$
+begin
+  if not pos_device_ok() or not pos_actor_right(pos_actor(), 'settings') then
+    return jsonb_build_object('ok', false, 'reason', 'settings_right');
+  end if;
+  return jsonb_build_object('ok', true,
+    'pending', (select count(*) from pos_devices where kind = 'kiosk' and status = 'pending' and pair_until > now()),
+    'kiosks', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', d.session_id, 'name', d.label, 'status', d.status, 'layout', pos_kiosk_layout(d.kiosk_layout),
+        'user_agent', d.user_agent, 'created_at', d.created_at, 'approved_at', d.approved_at,
+        'approved_by', d.approved_by, 'last_seen_at', d.last_seen_at,
+        'online', d.last_seen_at > now() - interval '2 minutes'
+      ) order by (d.status = 'kiosk') desc, d.label, d.created_at)
+      from pos_devices d
+     where d.kind = 'kiosk' and d.status in ('kiosk', 'revoked')
+    ), '[]'::jsonb));
+end;
+$$;
+
+-- Kioskni ulash: admin kiosk ekranidagi 6 raqamli kodni kiritadi
+create or replace function public.pos_kiosk_pair(p_code text, p_label text default '', p_layout text default 'auto')
+returns jsonb
+language plpgsql volatile security definer set search_path = public
+as $$
+declare
+  v_actor jsonb := pos_actor();
+  v_code  text := regexp_replace(coalesce(p_code, ''), '\D', '', 'g');
+  d       pos_devices;
+begin
+  if not pos_device_ok() or not pos_actor_right(v_actor, 'settings') then
+    return jsonb_build_object('ok', false, 'reason', 'settings_right');
+  end if;
+  if length(v_code) <> 6 then
+    return jsonb_build_object('ok', false, 'reason', 'code');
+  end if;
+  update pos_devices
+     set status = 'kiosk', approved_at = now(), approved_by = v_actor ->> 'name',
+         label = coalesce(nullif(left(btrim(coalesce(p_label, '')), 60), ''), 'Kiosk'),
+         kiosk_layout = pos_kiosk_layout(p_layout), pair_code = null, pair_until = null
+   where kind = 'kiosk' and status = 'pending' and pair_code = v_code and pair_until > now()
+  returning * into d;
+  if d.session_id is null then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+  return jsonb_build_object('ok', true, 'id', d.session_id, 'name', d.label);
+end;
+$$;
+
+-- p_action: 'rename' | 'layout' | 'revoke' (bloklash) | 'restore' (qayta tasdiqlash) | 'forget' (bloklanganini o'chirish)
+create or replace function public.pos_kiosk_update(p_id uuid, p_action text, p_label text default null, p_layout text default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public
+as $$
+declare
+  v_actor jsonb := pos_actor();
+  d       pos_devices;
+begin
+  if not pos_device_ok() or not pos_actor_right(v_actor, 'settings') then
+    return jsonb_build_object('ok', false, 'reason', 'settings_right');
+  end if;
+  if p_action = 'rename' then
+    update pos_devices set label = coalesce(nullif(left(btrim(coalesce(p_label, '')), 60), ''), 'Kiosk')
+     where session_id = p_id and kind = 'kiosk' and status <> 'pending' returning * into d;
+  elsif p_action = 'layout' then
+    update pos_devices set kiosk_layout = pos_kiosk_layout(p_layout)
+     where session_id = p_id and kind = 'kiosk' and status <> 'pending' returning * into d;
+  elsif p_action = 'revoke' then
+    update pos_devices set status = 'revoked'
+     where session_id = p_id and kind = 'kiosk' and status = 'kiosk' returning * into d;
+  elsif p_action = 'restore' then
+    update pos_devices set status = 'kiosk', approved_at = now(), approved_by = v_actor ->> 'name'
+     where session_id = p_id and kind = 'kiosk' and status = 'revoked' returning * into d;
+  elsif p_action = 'forget' then
+    delete from pos_devices where session_id = p_id and kind = 'kiosk' and status = 'revoked' returning * into d;
+  else
+    raise exception 'p_action noto''g''ri';
+  end if;
+  if d.session_id is null then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+revoke all on function public.pos_kiosk_token_hash(text) from public, anon, authenticated;
+revoke all on function public.pos_kiosk_layout(text) from public, anon, authenticated;
+revoke all on function public.pos_kiosk_state(public.pos_devices) from public, anon, authenticated;
+revoke all on function public.pos_kiosk_device(text) from public, anon, authenticated;
+revoke all on function public.kiosk_hello(text, text) from public;
+revoke all on function public.pos_kiosk_list() from public, anon;
+revoke all on function public.pos_kiosk_pair(text, text, text) from public, anon;
+revoke all on function public.pos_kiosk_update(uuid, text, text, text) from public, anon;
+grant execute on function public.kiosk_hello(text, text) to anon, authenticated;
+grant execute on function public.pos_kiosk_list() to authenticated;
+grant execute on function public.pos_kiosk_pair(text, text, text) to authenticated;
+grant execute on function public.pos_kiosk_update(uuid, text, text, text) to authenticated;
 
 -- Supabase API (PostgREST) yangi funksiyalarni darhol ko'rsin
 notify pgrst, 'reload schema';

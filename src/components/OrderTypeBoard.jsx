@@ -1,6 +1,6 @@
 import React from 'react';
 import { DELIVERY_STATUS } from '../constants/orderStatus';
-import { kitchenSummary, unackedRejections } from '../utils/kitchenFlow';
+import { isKitchenHeld, kitchenSummary, unackedRejections } from '../utils/kitchenFlow';
 import { calcOrderTotals } from '../utils/orderTotals';
 import { ORDER_TYPES, openOrdersOfType } from '../utils/orderType';
 import { getDeliveryStatus } from '../utils/delivery';
@@ -151,7 +151,7 @@ export default function OrderTypeBoard({ type, orders = [], onSelect, onNew, new
                       ? 'bg-emerald-500 text-white'
                       : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200'
                   }`}>
-                    {k.ready > 0 ? `🔔 ${k.ready} tayyor` : o.status}
+                    {k.ready > 0 ? `🔔 ${k.ready} tayyor` : isKitchenHeld(o) ? "💳 To'lov kutilmoqda" : o.status}
                   </span>
                 </div>
                 <span className="text-[11px] font-bold text-gray-400 block truncate mt-0.5">

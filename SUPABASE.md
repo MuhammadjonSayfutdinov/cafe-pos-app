@@ -282,7 +282,52 @@ buyurtma 2 ta, faol bron 3 ta.
 5. Ilovada **📅 Stol bron qilish** → sana, vaqt, mehmonlar → yuboring. Xodim ekranida **"📲 Ilovadan yangi bron"**
    → stol tanlab **✅ Tasdiqlash**. Bugungi bron ofitsiantning stollar xaritasida ham ko'rinadi.
 
-## 9. Pilot oldidan tekshiruv ro'yxati
+## 9. Kiosk (`kiosk.sql`)
+
+Kafe ichidagi sensorli ekran (yoki oddiy monitor va sichqoncha): **`<sayt manzili>/?kiosk=1`**. Mijoz o'zi: tilni
+tanlaydi (o'zbek, rus, ingliz), "Shu yerda" yoki "Olib ketaman", menyudan taom, savat, to'lov ("Kassada to'layman"),
+so'ng **buyurtma raqami** va **raqamli chek** (QR kod: mijoz telefoni bilan skaner qilib, holatni kuzatadi). Mijoz
+ketib qolsa - 60 soniyadan keyin "Hali shu yerdamisiz?", yana 15 soniyada ekran o'zi tozalanadi. Uch xil ko'rinish:
+vertikal kiosk, gorizontal monitor (chapda toifalar, o'rtada taomlar, o'ngda savat), planshet - ekran o'lchamiga
+qarab o'zi tanlanadi, admin majburan belgilashi mumkin.
+
+**Himoya:** kiosk kafe hisobiga (email + parol) **ulanmaydi**. Ekranida 6 raqamli ulash kodi chiqadi, uni Ega yoki
+"Tizim sozlamalari" huquqli admin kiritadi (`security.sql`, 9-bo'lim: qurilma tasdig'i). Kioskning huquqi - faqat
+menyuni ko'rish va yangi buyurtma: boshqa cheklarni, xodimlarni, mijozlarni ko'ra olmaydi. Narx serverda hisoblanadi.
+Buyurtma kassaga "Olib ketish #N" bo'lib 🖥️ belgisi bilan tushadi. Standart: **oshxonaga to'lovdan keyin** tushadi
+(kassir to'lovni olgach); admin "Darhol" ni tanlashi mumkin.
+
+### 9.1. SQL
+
+1. **Yangilangan** [`supabase/security.sql`](supabase/security.sql) → **Run** (kiosk qurilmalari qo'shiladi;
+   ma'lumot o'chmaydi, qurilmalar tasdig'i saqlanadi).
+2. [`supabase/kiosk.sql`](supabase/kiosk.sql) → **Run** ("Success. No rows returned").
+   "Avval supabase/security.sql..." yoki "Avval supabase/app.sql..." xatosi chiqsa - o'sha faylni (8-bo'lim)
+   ishga tushirib, `kiosk.sql` ni qayta **Run** qiling.
+
+### 9.2. Kioskni ulash
+
+1. Kiosk kompyuterida (Windows tavsiya) Chrome'ni kiosk rejimida oching - butun ekran, manzil satrisiz:
+   `chrome.exe --kiosk https://<sayt manzili>/?kiosk=1` (ixtiyoriy: `--kiosk-printing`). Planshetda - brauzerda
+   havolani ochib, "Bosh ekranga qo'shish".
+2. Kiosk ekranida katta **6 raqamli kod** chiqadi (15 daqiqa amal qiladi, keyin o'zi yangilanadi).
+3. Boshqa qurilmada: **Boshqaruv → Tizim Sozlamalari → "🖥️ Kiosklar"**. Yuqorida yashil
+   **"✅ Server tayyor"** chiqishi kerak. **➕ Kiosk ulash** → kod, nomi, ekran uslubi → **✅ Ulash**.
+   Bir necha soniyada kiosk o'zi ochiladi ("Xush kelibsiz!").
+4. Shu bo'limda: **"Kassada to'layman" buyurtmasi oshxonaga qachon tushadi** (standart "To'lovdan keyin"),
+   harakatsizlik vaqti, tillar, "Shu yerda yoki olib ketasizmi?" savoli, kutish ekranidagi matn → **💾 Saqlash**.
+   Kiosk ro'yxatida: 🟢 Ishlayapti / ⚪️ Aloqa yo'q, ekran uslubini o'zgartirish, nom, **⛔️ Bloklash**.
+
+### 9.3. Sinab ko'rish
+
+1. Kioskda til → "Olib ketaman" → 2 ta taom → **Buyurtma berish** → **Buyurtmani tasdiqlash** → katta raqam (#N).
+2. Kassa ekranida "Olib ketish #N" kartasida **🖥️ Kiosk · 💳 To'lov kutilmoqda**. Oshxona ekranida bu chek **yo'q**.
+3. Kassada to'lov qabul qilinsa - chek oshxonada chiqadi (taymer to'lov vaqtidan).
+4. Telefon bilan kiosk ekranidagi QR kodni skaner qiling: "Kassada to'lang" → to'lovdan keyin "Tayyorlanmoqda" →
+   oshxona tayyor desa "Tayyor! Olib keting".
+5. Kioskda taom tanlab, ekranga tegmasdan kuting: 60 s - "Hali shu yerdamisiz?", yana 15 s - kutish ekrani.
+
+## 10. Pilot oldidan tekshiruv ro'yxati
 
 - [ ] Admin va barcha xodimlarning PIN kodlari almashtirilgan ("Xodimlar va Parollar")
 - [ ] Menyu, narxlar, stollar va kategoriyalar kiritilgan
@@ -294,6 +339,7 @@ buyurtma 2 ta, faol bron 3 ta.
 - [ ] Har bir qurilma ulangan, sarlavhada `☁️ Bulut` belgisi ko'rinadi
 - [ ] (Ixtiyoriy) Mijoz telefoni tasdig'i: 7-bo'lim bo'yicha bot ulangan, telefondan raqam tasdiqlandi
 - [ ] (Ixtiyoriy) Mijoz ilovasi: 8-bo'lim bo'yicha `app.sql` ishga tushirilgan, telefondan sinov buyurtmasi va bron qilindi
+- [ ] (Ixtiyoriy) Kiosk: 9-bo'lim bo'yicha `kiosk.sql` ishga tushirilgan, kiosk ulangan, sinov buyurtmasi kassada to'landi
 - [ ] `supabase/security.sql` ishga tushirilgan; "📱 Qurilmalar" da barcha qurilmalar 🟢 va nomlangan; yangi
   qurilma (masalan, boshqa brauzer) ulanganda tasdiqlash oynasi chiqdi
 - [ ] Sinov: ofitsiant planshetidan buyurtma → oshxona ekranida chiqdi → kassada to'landi

@@ -13,8 +13,10 @@
 //   Admin "Botni ulash": GET /functions/v1/telegram-bot?setup=1
 // Mijoz ilovasi (supabase/app.sql): app_home, app_submit_order, app_profile, app_history, app_book, app_bookings,
 //   app_cancel_booking, app_customer_phone (soddalashtirilgan; vaqt - Toshkent, UTC+5)
+// Kiosk (supabase/security.sql 9-bo'lim, supabase/kiosk.sql): kiosk_hello, kiosk_menu, kiosk_submit_order, kiosk_receipt,
+//   pos_kiosk_list, pos_kiosk_pair, pos_kiosk_update (xodim huquqi tekshirilmaydi). Kiosk kodini olish: GET /__state -> kiosks
 import http from 'node:http';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 const PORT = Number(process.env.PORT || 8787);
 const PASSWORD = 'parol123';
@@ -199,7 +201,121 @@ const atOf = (date, time) => {
   return utc + t * 60000 - TZ_MS;
 };
 
+// --- supabase/security.sql 9-bo'lim va supabase/kiosk.sql (kiosk) ---
+let kiosks = new Map(); // id -> { id, tokenHash, status: pending|kiosk|revoked, code, codeUntil, name, layout, ua, lastSeen, approvedBy }
+const kioskHash = (t) => sha(`cafe-kiosk|${t}`);
+const isToken = (t) => /^[0-9a-f]{64}$/.test(String(t || ''));
+const kioskLayout = (x) => (['auto', 'portrait', 'landscape', 'tablet'].includes(x) ? x : 'auto');
+const kioskState = (k) => {
+  const codeLive = k.status === 'pending' && k.codeUntil > Date.now();
+  return { installed: true, version: 1, id: k.id, status: k.status, code: codeLive ? k.code : null,
+    code_s: codeLive ? Math.ceil((k.codeUntil - Date.now()) / 1000) : null, name: k.name, layout: kioskLayout(k.layout) };
+};
+const activeKiosk = (t) => {
+  const k = isToken(t) ? [...kiosks.values()].find(x => x.tokenHash === kioskHash(t)) : null;
+  if (!k || k.status !== 'kiosk') return null;
+  k.lastSeen = Date.now();
+  return k;
+};
+const kioskSettings = () => {
+  const s = kv.get('pos_kiosk_settings')?.value || {};
+  const n = (x, d, lo, hi) => (typeof x === 'number' ? Math.min(Math.max(Math.round(x), lo), hi) : d);
+  const langs = ['uz', 'ru', 'en'].filter(l => Array.isArray(s.langs) && s.langs.includes(l));
+  return { kitchen: s.kitchen === 'immediate' ? 'immediate' : 'after_payment', idleSec: n(s.idleSec, 60, 30, 300), warnSec: n(s.warnSec, 15, 5, 60),
+    langs: langs.length ? langs : ['uz', 'ru', 'en'], askPlace: s.askPlace !== false, welcome: String(s.welcome || '').slice(0, 80) };
+};
+
 const rpc = {
+  kiosk_hello({ p_token, p_agent = '' }) {
+    if (!isToken(p_token)) throw hintError("Kiosk kaliti noto'g'ri", 'token');
+    let k = [...kiosks.values()].find(x => x.tokenHash === kioskHash(p_token));
+    if (!k) {
+      k = { id: randomUUID(), tokenHash: kioskHash(p_token), status: 'pending', name: '', layout: 'auto', ua: String(p_agent).slice(0, 300), createdAt: Date.now() };
+      kiosks.set(k.id, k);
+    }
+    if (k.status === 'pending' && (!k.code || k.codeUntil < Date.now() + 60000)) {
+      k.code = String(Math.floor(Math.random() * 1e6)).padStart(6, '0');
+      k.codeUntil = Date.now() + 15 * 60000;
+    }
+    k.lastSeen = Date.now();
+    if (p_agent) k.ua = String(p_agent).slice(0, 300);
+    return kioskState(k);
+  },
+  kiosk_menu({ p_token }) {
+    const k = activeKiosk(p_token);
+    if (!k) return { ok: false, reason: 'device' };
+    const home = rpc.app_home();
+    return { ok: true, version: 1, now: Date.now(), kiosk: { id: k.id, name: k.name, layout: kioskLayout(k.layout) }, cafe_name: home.cafe_name,
+      categories: home.categories, menu: home.menu, popular: [], settings: kioskSettings() };
+  },
+  kiosk_submit_order({ p_token, p_items, p_ctx = {} }) {
+    const k = activeKiosk(p_token);
+    if (!k) throw hintError('Kiosk ulanmagan yoki bloklangan', 'device');
+    if (!Array.isArray(p_items) || p_items.length === 0 || p_items.length > 30) throw new Error("Savat noto'g'ri (1 dan 30 tagacha taom)");
+    const now = Date.now();
+    const { items, sub } = priceItems(p_items, `k${now}`);
+    const hold = kioskSettings().kitchen !== 'immediate';
+    const dayStart = Date.parse(`${dateOf(now)}T00:00:00Z`) - TZ_MS;
+    const no = live('pos_orders').filter(r => r.data.table === 'Olib ketish' && Number(r.data.createdAt) >= dayStart)
+      .reduce((m, r) => Math.max(m, Number(r.data.takeawayNo) || 0), 0) + 1;
+    const id = `kiosk_${now}_${rnd(6)}`;
+    const key = rnd(24);
+    const place = p_ctx.place === 'away' ? 'away' : 'here';
+    const lang = ['uz', 'ru', 'en'].includes(p_ctx.lang) ? p_ctx.lang : 'uz';
+    const name = k.name || 'Kiosk';
+    putRecord('pos_orders', id, {
+      id, createdAt: now, table: 'Olib ketish', orderType: 'takeaway', takeawayNo: no, waiter: `Kiosk: ${name}`,
+      items: items.map(it => ({ ...it, sentQty: it.quantity, kitchenDoneQty: 0, servedQty: 0, kitchenSentAt: now })),
+      status: 'Yangi', time: hhmmOf(now), date: dateOf(now).split('-').reverse().join('.'),
+      subTotal: sub, subtotal: sub, serviceFee: 0, serviceFeePercent: 0, serviceFeeAmount: 0, total: sub, finalTotal: sub,
+      kiosk: { id: k.id, name, place, pay: 'cashier', lang, number: no, receiptKey: key },
+      ...(hold ? { kitchenHold: true } : {})
+    }, 'kiosk');
+    return { ok: true, id, number: no, receiptKey: key, hold, items: publicItems(items), subTotal: sub, total: sub, createdAt: now, time: hhmmOf(now), place };
+  },
+  kiosk_receipt({ p_id, p_key }) {
+    const r = live('pos_orders').find(x => x.id === String(p_id || ''));
+    if (!r || !/^[0-9a-f]{24}$/.test(String(p_key || '')) || r.data.kiosk?.receiptKey !== p_key) return { ok: false, reason: 'not_found' };
+    const o = r.data;
+    const paid = ["To'langan", 'Qarz', 'Arxiv'].includes(o.status);
+    let pend = 0; let ready = 0;
+    (o.items || []).filter(it => it && !it.isDeliveryFee && !it.noKitchen).forEach(it => {
+      const q = Number(it.quantity) || 0; const dn = Math.min(Number(it.kitchenDoneQty) || 0, q); const sv = Math.min(Number(it.servedQty) || 0, dn);
+      pend += Math.max(q - dn, 0); ready += Math.max(dn - sv, 0);
+    });
+    const stage = o.status === 'Bekor qilindi' ? 'cancelled' : !paid && o.kitchenHold === true ? 'pay' : pend > 0 ? 'cooking' : ready > 0 ? 'ready' : 'done';
+    return { ok: true, id: o.id, number: o.kiosk?.number, cafe_name: kv.get('pos_cafe_name')?.value, kiosk: o.kiosk?.name, place: o.kiosk?.place,
+      items: publicItems(o.items), subTotal: Number(o.subTotal) || 0, discount: Number(o.discountAmount) || 0, total: Number(o.total) || 0,
+      paid, paymentMethod: paid ? String(o.paymentMethod || '') : null, stage, createdAt: o.createdAt, time: o.time, date: o.date };
+  },
+  pos_kiosk_list() {
+    const list = [...kiosks.values()].filter(k => k.status !== 'pending').map(k => ({
+      id: k.id, name: k.name, status: k.status, layout: kioskLayout(k.layout), user_agent: k.ua, created_at: new Date(k.createdAt).toISOString(),
+      approved_at: k.approvedAt ? new Date(k.approvedAt).toISOString() : null, approved_by: k.approvedBy || null,
+      last_seen_at: new Date(k.lastSeen || k.createdAt).toISOString(), online: Date.now() - (k.lastSeen || 0) < 120000
+    }));
+    return { ok: true, pending: [...kiosks.values()].filter(k => k.status === 'pending' && k.codeUntil > Date.now()).length, kiosks: list };
+  },
+  pos_kiosk_pair({ p_code, p_label = '', p_layout = 'auto' }) {
+    const code = String(p_code || '').replace(/\D/g, '');
+    if (code.length !== 6) return { ok: false, reason: 'code' };
+    const k = [...kiosks.values()].find(x => x.status === 'pending' && x.code === code && x.codeUntil > Date.now());
+    if (!k) return { ok: false, reason: 'not_found' };
+    Object.assign(k, { status: 'kiosk', name: String(p_label || '').trim().slice(0, 60) || 'Kiosk', layout: kioskLayout(p_layout),
+      approvedAt: Date.now(), approvedBy: 'Admin', code: null, codeUntil: 0 });
+    return { ok: true, id: k.id, name: k.name };
+  },
+  pos_kiosk_update({ p_id, p_action, p_label = null, p_layout = null }) {
+    const k = kiosks.get(String(p_id || ''));
+    if (!k || k.status === 'pending') return { ok: false, reason: 'not_found' };
+    if (p_action === 'rename') k.name = String(p_label || '').trim().slice(0, 60) || 'Kiosk';
+    else if (p_action === 'layout') k.layout = kioskLayout(p_layout);
+    else if (p_action === 'revoke' && k.status === 'kiosk') k.status = 'revoked';
+    else if (p_action === 'restore' && k.status === 'revoked') k.status = 'kiosk';
+    else if (p_action === 'forget' && k.status === 'revoked') kiosks.delete(k.id);
+    else return { ok: false, reason: 'not_found' };
+    return { ok: true };
+  },
   qr_menu({ p_table, p_ctx }) {
     if (!tableExists(p_table)) throw new Error(`Stol topilmadi: ${p_table}`);
     const menu = live('pos_menu').filter(r => r.data.is_available !== false).map(r => ({
@@ -445,7 +561,7 @@ http.createServer(async (req, res) => {
     return send(res, 200, { offline });
   }
   if (url.pathname === '/__state') {
-    return send(res, 200, { records: [...records.values()], kv: [...kv.values()], offline });
+    return send(res, 200, { records: [...records.values()], kv: [...kv.values()], offline, kiosks: [...kiosks.values()].map(kioskState) });
   }
   if (url.pathname === '/__tg') {
     // Telegram bot taqlidi: bind - mijoz botda Start bosdi, confirm - "📱 Raqamimni yuborish" bosdi
@@ -466,7 +582,7 @@ http.createServer(async (req, res) => {
       : { ok: false, error: 'no_token', message: "⛔ TELEGRAM_BOT_TOKEN siri qo'shilmagan: Edge Functions -> Secrets" });
   }
   if (url.pathname === '/__reset') {
-    records = new Map(); kv = new Map(); offline = false; slowMs = 0; phoneSessions = new Map(); phoneRefs.clear();
+    records = new Map(); kv = new Map(); offline = false; slowMs = 0; phoneSessions = new Map(); phoneRefs.clear(); kiosks = new Map();
     stats = { allFull: 0, allSince: 0 };
     return send(res, 200, { ok: true });
   }

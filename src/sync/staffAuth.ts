@@ -355,6 +355,57 @@ export async function updateDevice(session: string, action: 'approve' | 'revoke'
   }
 }
 
+// ---------- kiosklar (supabase/security.sql, 9-bo'lim) ----------
+export interface KioskInfo {
+  id: string;
+  name: string;
+  status: 'kiosk' | 'revoked' | string;
+  layout: string;
+  user_agent: string | null;
+  created_at: string | null;
+  approved_at: string | null;
+  approved_by: string | null;
+  last_seen_at: string | null;
+  online: boolean;
+}
+
+/** "🖥️ Kiosklar" ro'yxati. reason: 'offline' | 'settings_right' | 'missing' (SQL yangilanmagan) */
+export async function listKiosks(): Promise<{ ok: true; kiosks: KioskInfo[]; pending: number } | { ok: false; reason: string }> {
+  try {
+    const res = await callRpc('pos_kiosk_list', {});
+    if (isObject(res) && res.ok === true && Array.isArray(res.kiosks)) {
+      return { ok: true, kiosks: res.kiosks as KioskInfo[], pending: Number(res.pending) || 0 };
+    }
+    return { ok: false, reason: String((isObject(res) && res.reason) || 'error') };
+  } catch (e) {
+    return { ok: false, reason: /could not find the function|schema cache|PGRST202/i.test(String((e as Error)?.message || e)) ? 'missing' : 'offline' };
+  }
+}
+
+/** Kiosk ekranidagi 6 raqamli kod bilan ulash. reason: 'code' | 'not_found' | 'settings_right' | 'offline' */
+export async function pairKiosk(code: string, name: string, layout: string): Promise<{ ok: boolean; reason?: string; name?: string }> {
+  try {
+    const res = await callRpc('pos_kiosk_pair', { p_code: code, p_label: name, p_layout: layout });
+    if (!isObject(res)) return { ok: false, reason: 'error' };
+    return { ok: res.ok === true, reason: res.reason ? String(res.reason) : undefined, name: res.name ? String(res.name) : undefined };
+  } catch {
+    return { ok: false, reason: 'offline' };
+  }
+}
+
+export async function updateKiosk(
+  id: string,
+  action: 'rename' | 'layout' | 'revoke' | 'restore' | 'forget',
+  opts: { name?: string; layout?: string } = {}
+): Promise<{ ok: boolean; reason?: string }> {
+  try {
+    const res = await callRpc('pos_kiosk_update', { p_id: id, p_action: action, p_label: opts.name ?? null, p_layout: opts.layout ?? null });
+    return isObject(res) ? { ok: res.ok === true, reason: res.reason ? String(res.reason) : undefined } : { ok: false, reason: 'error' };
+  } catch {
+    return { ok: false, reason: 'offline' };
+  }
+}
+
 /** Yangi PIN bo'shmi (serverdagi barcha xodimlar orasida). null - tekshirib bo'lmadi */
 export async function isPinFreeOnServer(pin: string, userId: unknown): Promise<{ available: boolean } | { error: string; waitS?: number } | null> {
   if (!serverAuthAvailable()) return null;

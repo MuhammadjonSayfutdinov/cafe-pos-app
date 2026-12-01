@@ -6,6 +6,8 @@ import NotificationHost from "./components/NotificationHost.jsx";
 import SyncGate from "./components/SyncGate.jsx";
 import PublicQrApp from "./qr/PublicQrApp.jsx";
 import CustomerApp from "./app/CustomerApp.jsx";
+import KioskApp from "./kiosk/KioskApp.jsx";
+import KioskReceiptPage from "./kiosk/KioskReceiptPage.jsx";
 import { setupSync } from "./sync/index.js";
 import { runMigrations } from "./utils/migrate.js";
 import { registerServiceWorker } from "./pwa/register.js";
@@ -17,7 +19,10 @@ const pageParams = new URLSearchParams(window.location.search);
 const isQrPage = pageParams.has("table");
 // Mijoz ilovasi: ?app=1 (src/app/CustomerApp.jsx, supabase/app.sql). Stol QR havolasi (?table=) ustun
 const isAppPage = !isQrPage && pageParams.has("app");
-const isCustomerPage = isQrPage || isAppPage;
+// Kiosk: ?kiosk=1 (src/kiosk/KioskApp.jsx, supabase/kiosk.sql); raqamli chek: ?receipt=<id>&k=<kalit> (kiosk QR kodi)
+const isKioskPage = !isQrPage && !isAppPage && pageParams.has("kiosk");
+const isReceiptPage = !isQrPage && !isAppPage && !isKioskPage && pageParams.has("receipt");
+const isCustomerPage = isQrPage || isAppPage || isKioskPage || isReceiptPage;
 
 if (isAppPage) {
   // Telefon ekraniga o'rnatilsa ilova o'zi ochilsin (xodimlar dasturi emas)
@@ -34,7 +39,8 @@ if (!isCustomerPage) {
 // Oflayn ishlash, planshetga o'rnatish va yangi versiyaga avtomatik o'tish (faqat production build'da)
 if (import.meta.env.PROD) {
   registerServiceWorker();
-  startUpdateChecks({ mode: isCustomerPage ? "customer" : "staff" });
+  // Kiosk telefon kabi fonga o'tmaydi: kutish ekranida 20 s harakatsiz bo'lsa yangilanadi (KioskApp -> markUnsavedWork)
+  startUpdateChecks({ mode: isCustomerPage && !isKioskPage ? "customer" : "staff" });
 }
 
 // Mijoz telefonidagi QR-menyu: ?table=3-Stol&k=<stol kaliti> (kirishsiz, alohida kichik ilova)
@@ -50,6 +56,14 @@ if (qrTable) {
         <PublicQrApp table={qrTable} tableKey={qrKey} />
       </ErrorBoundary>
       <NotificationHost />
+    </StrictMode>
+  );
+} else if (isKioskPage || isReceiptPage) {
+  root.render(
+    <StrictMode>
+      <ErrorBoundary>
+        {isKioskPage ? <KioskApp /> : <KioskReceiptPage />}
+      </ErrorBoundary>
     </StrictMode>
   );
 } else if (isAppPage) {

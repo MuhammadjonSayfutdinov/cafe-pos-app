@@ -8,6 +8,7 @@ import QrStickerSheet from './QrStickerSheet';
 import QrSecuritySection from './QrSecuritySection';
 import CustomerBotSection from './CustomerBotSection';
 import CustomerAppSection from './CustomerAppSection';
+import KioskSection from './KioskSection';
 import { VALID_ROLES } from '../constants/roles';
 import { copyPinFrom, migrateUserPins, stripPin } from '../utils/pinHash';
 import { keepTwoFactorFrom, stripTwoFactor } from '../utils/twoFactor';
@@ -765,6 +766,9 @@ export default function AdminSettingsTab({
 
       {/* MIJOZ ILOVASI: menyu, olib ketish, stol bron, bonus (supabase/app.sql, src/app/) */}
       <CustomerAppSection addAuditLog={addAuditLog} />
+
+      {/* KIOSKLAR: kafe ichidagi sensorli ekran (supabase/security.sql 9-bo'lim, supabase/kiosk.sql, src/kiosk/) */}
+      <KioskSection addAuditLog={addAuditLog} />
 
       {/* BULUT SINXRONLASH */}
       <AdminSyncSection />

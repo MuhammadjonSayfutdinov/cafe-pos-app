@@ -15,7 +15,7 @@ import { newId } from '../utils/ids';
 import ShiftPanel from './ShiftPanel';
 import { getOpenShift } from '../shift/shiftReport';
 import { itemUsage, normalizeUnit } from '../utils/inventoryCalc';
-import { cancelWholeOrder, keepInKitchenOnPayment, kitchenSummary } from '../utils/kitchenFlow';
+import { cancelWholeOrder, isKitchenHeld, keepInKitchenOnPayment, kitchenSummary } from '../utils/kitchenFlow';
 import { applyRefund, refundExpense, restockLinesOf } from '../utils/refunds';
 import CashierRefundsPanel from './CashierRefundsPanel';
 import { SidebarSection, SidebarSubItem, useSidebar } from './AppSidebar';
@@ -813,7 +813,8 @@ export default function CashierMode({
 
     // Oshxona hali tayyorlayotgan chek (masalan, "Olib ketish"da oldindan to'lov). Oldin to'lov
     // qilinishi bilan chek oshxona ekranidan yo'qolib, taom tayyorlanmay qolardi.
-    const kitchenLeft = KITCHEN_ORDER_STATUSES.includes(selectedOrder.status)
+    // Kiosk "Kassada to'layman" buyurtmasi (kitchenHold) esa aynan to'lov bilan oshxonaga o'tadi - so'ralmaydi
+    const kitchenLeft = KITCHEN_ORDER_STATUSES.includes(selectedOrder.status) && !isKitchenHeld(selectedOrder)
       ? kitchenSummary(selectedOrder).pending
       : 0;
     if (kitchenLeft > 0) {
@@ -881,8 +882,8 @@ export default function CashierMode({
 
       const closedOrderObject = {
         ...selectedOrder,
-        // Oshxona tugatmagan bo'lsa: chek oshxona ekranida qoladi (kitchenOpen)
-        ...keepInKitchenOnPayment(selectedOrder),
+        // Oshxona tugatmagan bo'lsa: chek oshxona ekranida qoladi (kitchenOpen); kiosk buyurtmasi oshxonaga o'tadi
+        ...keepInKitchenOnPayment(selectedOrder, Date.now()),
         status: nextStatus,
         paymentMethod,
         subTotal: totals.subTotal,

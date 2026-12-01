@@ -1,4 +1,4 @@
-# CAFE POS APP — AI KONTEKST (yangilangan: 2026-10-26)
+# CAFE POS APP — AI KONTEKST (yangilangan: 2026-12-01)
 
 Bu fayl AI agentlar (Gemini, Claude, Cline va boshqalar) uchun loyihaning yagona
 haqiqat manbai. Har bir vazifadan oldin shu faylni va PROGRESS.md ni o'qing.
@@ -135,6 +135,18 @@ haqiqatan ishlaydi (PROGRESS.md, 3-bosqich).
     tasdiqlaydi (applyBookingAction - eng so'nggi holatga), bugungisi stol bilan pos_reservations ga ham yoziladi.
     Stoldagi QR-menyuga (PublicQrApp, CustomerQRView) tegmang: ilova alohida. Tekshiruv: npm run test:app,
     SQL - scripts/sql-test/app-test.sql. Fake server: scripts/fake-sync-server.mjs (app_* rpc).
+12n. Kiosk (6-bosqich, 4-qadam): <sayt>/?kiosk=1 -> src/kiosk/KioskApp.jsx (main.jsx), raqamli chek ?receipt=<id>&k=<kalit>
+    -> KioskReceiptPage.jsx. Mantiq - src/kiosk/kioskLogic.ts (sozlamalar normalizeKioskSettings - kiosk.sql bilan bir xil,
+    pickLayout, idleState 60+15 s, kalit, havolalar), matnlar - kioskText.ts (uch til: yangi matnni uz/ru/en uchalasida
+    yozing, kt(lang, key)), savat - src/app/appLogic.ts (mijoz ilovasi bilan umumiy). API - kioskApi.js (createPublicRpc).
+    Kiosk kafe hisobiga ULANMAYDI: qurilma tasdig'i security.sql 9-bo'lim (pos_devices kind 'kiosk', holat 'kiosk' - hech
+    qachon 'trusted' emas, ulash kodi, pos_kiosk_pair/list/update - "Tizim sozlamalari" huquqi), huquqi - faqat kiosk.sql
+    (kiosk_menu, kiosk_submit_order; narx serverda). Kioskka yangi imkoniyat qo'shsangiz kiosk.sql ga kiosk_* funksiya
+    yozing (pos_kiosk_device(p_token) bilan tekshirib), security.sql dagi xodim qoidalarini kioskka ochmang.
+    "Kassada to'layman": chekda kitchenHold (src/utils/kitchenFlow.ts -> isKitchenHeld): oshxona ko'rmaydi, kassa to'lovi
+    keepInKitchenOnPayment(order, now) orqali oshxonaga o'tkazadi. Xodim ekranida belgi - src/utils/kioskOrder.ts.
+    Admin - KioskSection.jsx (staffAuth: listKiosks, pairKiosk, updateKiosk). Tekshiruv: npm run test:kiosk,
+    SQL - scripts/sql-test/kiosk-test.sql. Fake server: scripts/fake-sync-server.mjs (kiosk_*, pos_kiosk_*).
 12i. Tekshiruvlar: Vitest (vitest.config.js), fayllar tests/*.test.js, mantiq modullarini import qiladi
     (src/utils, src/sync, src/qr; brauzer kerak emas). Yangi util/mantiq yozsangiz tekshiruv qo'shing.
     Ishga tushirish: npm test (hammasi), npm run test:watch, npm run test:kitchen va h.k.
@@ -202,6 +214,15 @@ Mijoz ilovasi (?app=1, supabase/app.sql):
   src/qr/qrEncode.js, QrCodeSvg.jsx  QR kod yaratish (kutubxonasiz, tashqi xizmatsiz)
   src/qr/tableQrUrl.js               stol havolasi; sayt manzili pos_qr_base_url
   QrStickerSheet                     barcha stollar uchun A4 stiker varag'i (Admin -> Sozlamalar)
+
+Kiosk (?kiosk=1, supabase/security.sql 9-bo'lim, supabase/kiosk.sql):
+  src/kiosk/KioskApp.jsx             ildiz: kalit, ulash kodi, kutish ekrani (til), joy, taymer (60+15 s), to'liq ekran
+  src/kiosk/KioskMenu.jsx            menyu uch uslubda (portrait / landscape / tablet), taom oynasi, savat
+  src/kiosk/KioskCheckout.jsx, KioskUi.jsx   to'lov ("Kassada to'layman"), chek (raqam, QR), umumiy tugmalar
+  src/kiosk/KioskReceiptPage.jsx     raqamli chek (?receipt=), holat o'zi yangilanadi
+  src/kiosk/kioskLogic.ts, kioskText.ts, kioskApi.js   mantiq, uch til, API (npm run test:kiosk)
+  src/utils/kioskOrder.ts            xodim ekranida kiosk belgisi (kassa, oshxona)
+  KioskSection                       Admin -> Sozlamalar: "🖥️ Kiosklar" (ulash kodi, ro'yxat, uslub, bloklash, sozlamalar)
 
 Kuryer (yetkazib berish):
   CourierMode, DeliveryOrderModal (ofitsiant ekranidan ochiladi), utils/delivery.js
@@ -287,6 +308,9 @@ pos_bookings      mijoz ilovasidan stol bronlari (to'plam, bulut; supabase/app.s
                   handledAt, cancelledBy ('customer'|'staff') } (src/utils/bookings.ts)
 pos_app_settings  mijoz ilovasi: { orders, bookings, radiusKm, bookingDays, maxGuests, prepMinutes } (src/app/appSettings.ts)
 pos_cafe_info     kafe ma'lumoti ilova uchun: { address, landmark, phone, about, hoursFrom, hoursTo, lat, lng }
+pos_kiosk_settings kiosk: { kitchen ('after_payment' | 'immediate'), idleSec (30-300, 60), warnSec (5-60, 15), langs ['uz','ru','en'],
+                  askPlace, welcome } (src/kiosk/kioskLogic.ts; server kiosk_settings). Yozish - "Tizim sozlamalari"
+Kioskda (sinxronlanmaydi): kiosk_token - maxfiy kalit (64 hex), kiosk_menu_cache - oxirgi menyu.
 Mijoz telefonida (QR sahifa va ilova, sinxronlanmaydi): app_cart - ilova savati;
                   qr_customer_phone - { id, secret, status, bot, phone, name, ... }
                   (src/qr/phoneVerify.ts). Serverda (qurilmalarga kelmaydi): pos_phone_sessions, pos_customer_phones,
@@ -322,6 +346,9 @@ pos_orders (buyurtma):
     _rev, _revs - sinxron versiya belgisi (src/sync/engine.js qo'yadi, src/sync/mergeOrder.ts):
     ikki qurilma bir chekni bir vaqtda o'zgartirsa birlashtirish uchun. Qo'lda yozmang va o'chirmang.
   Buyurtma turi: orderType 'dine_in' | 'takeaway' | 'delivery' (yangi cheklarda; o'qish - getOrderType).
+  Kiosk buyurtmasi (supabase/kiosk.sql yaratadi, id 'kiosk_<ms>_<hex>'): table 'Olib ketish', takeawayNo, waiter 'Kiosk: <nom>',
+    kiosk { id, name, place ('here'|'away'), pay 'cashier', lang, number, receiptKey }, kitchenHold: true - to'lov kutilmoqda
+    (oshxona ko'rmaydi; to'lovda kitchenHold false, kitchenOpen, kitchenReleasedAt). "Darhol" sozlamasida kitchenHold yo'q.
   QR/ilova so'rovidan (App.handleQrRequest): qrCustomer { name, phoneMasked, ref } - tasdiqlangan mijoz (kassa bonusni
     shu mijozga yozadi: app_customer_phone), appOrder { requestId, pickupAsap, pickupAt, pickupTime, note } - ilova buyurtmasi.
   Promo-kod (to'lovda): promo { id, code, kind, title, type, value, amount }, manualDiscount (qo'lda chegirma);
@@ -394,6 +421,9 @@ pos_calls: [{ id, table, time, createdAt, source?: 'qr', keyOk? }]
 - Mijoz ilovasi (?app=1): olib ketish buyurtmasi va stol bron - faqat Telegram orqali tasdiqlangan raqam bilan va
   admin yoqqan bo'lsa (pos_app_settings); har birini xodim tasdiqlaydi. Ish vaqtidan tashqari buyurtma yo'q,
   ixtiyoriy masofa cheklovi (radiusKm). To'lov kassada; bonus kassada shu mijozga yoziladi (qrCustomer.ref).
+- Kiosk (?kiosk=1): admin kod bilan ulamaguncha ishlamaydi, faqat menyu va yangi buyurtma. Buyurtma xodim tasdig'isiz
+  "Olib ketish #N" bo'lib kassaga tushadi; "Kassada to'layman" - standart oshxonaga to'lovdan keyin (admin "Darhol" qila
+  oladi). Mijoz 60 s harakatsiz - "Hali shu yerdamisiz?", yana 15 s - ekran tozalanadi.
 
 ---------------------------------------------------------------------------
 6. MA'LUM MUAMMOLAR

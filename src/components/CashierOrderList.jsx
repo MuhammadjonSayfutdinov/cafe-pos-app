@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { DELIVERY_STATUS, ORDER_STATUS, isDeliveryOrder } from '../constants/orderStatus';
-import { kitchenSummary } from '../utils/kitchenFlow';
+import { isKitchenHeld, kitchenSummary } from '../utils/kitchenFlow';
+import { kioskInfoOf, kioskPlaceLabel } from '../utils/kioskOrder';
 import { orderLabel } from '../utils/takeaway';
 import { calcOrderTotals } from '../utils/orderTotals';
 import { ORDER_TYPES, getOrderType, orderTypeInfo } from '../utils/orderType';
@@ -226,8 +227,23 @@ export default function CashierOrderList({
                     </p>
                   )}
 
-                  {/* Oshxona holati (taom darajasida): to'lovdan oldin bilish uchun */}
+                  {/* Kiosk buyurtmasi: joy va "to'lov kutilmoqda" (to'langach oshxonaga o'tadi) */}
                   {(() => {
+                    const kiosk = kioskInfoOf(order);
+                    if (!kiosk) return null;
+                    return (
+                      <p className="text-[11px] font-black mt-1 flex flex-wrap gap-x-2" data-testid="cashier-kiosk-badge">
+                        <span className="text-sky-600 dark:text-sky-400">🖥️ {kiosk.name}</span>
+                        <span className="text-gray-500 dark:text-gray-400">{kioskPlaceLabel(kiosk.place)}</span>
+                        {isKitchenHeld(order) && (
+                          <span className="text-amber-600 dark:text-amber-400">💳 To'lov kutilmoqda: to'langach oshxonaga o'tadi</span>
+                        )}
+                      </p>
+                    );
+                  })()}
+
+                  {/* Oshxona holati (taom darajasida): to'lovdan oldin bilish uchun */}
+                  {!isKitchenHeld(order) && (() => {
                     const k = kitchenSummary(order);
                     if (k.pending === 0 && k.ready === 0) return null;
                     return (

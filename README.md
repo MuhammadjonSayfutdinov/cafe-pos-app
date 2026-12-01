@@ -117,12 +117,18 @@ Mijoz ilovasi (savat, olib ketish vaqti, bron, masofa, tarix, bonus darajasi, il
 npm run test:app
 ```
 
-`supabase/security.sql`, `supabase/phone.sql` va `supabase/app.sql` ning o'zini mahalliy PostgreSQL'da sinash (faqat dasturchi kompyuterida, PostgreSQL kerak):
+Kiosk (sozlamalar, ekran uslubi, 60+15 s taymer, uch til, "Kassada to'layman" - oshxonaga to'lovdan keyin):
+
+```bash
+npm run test:kiosk
+```
+
+`supabase/security.sql`, `supabase/phone.sql`, `supabase/app.sql` va `supabase/kiosk.sql` ning o'zini mahalliy PostgreSQL'da sinash (faqat dasturchi kompyuterida, PostgreSQL kerak):
 `scripts/sql-test/run.sh` faylining boshidagi izohga qarang.
 
 Barcha tekshiruvlar bittada (oshxona, huquqlar, mijoz ekrani, yo'qotish hisoboti, cheklarni birlashtirish,
 sexlar va KOT, qaytarish, olib ketish, chek summasi, promo-kod, buyurtma turi, qoralamalar, server xavfsizligi,
-telefon tasdig'i va Telegram bot, mijoz ilovasi):
+telefon tasdig'i va Telegram bot, mijoz ilovasi, kiosk):
 
 ```bash
 npm test

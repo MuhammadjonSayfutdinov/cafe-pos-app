@@ -21,6 +21,7 @@ import useSticky from '../hooks/useSticky';
 import { notify } from '../utils/notify';
 import { sendTelegramLines, escapeHtml } from '../utils/telegramNotifier';
 import { orderLabel } from '../utils/takeaway';
+import { kioskInfoOf, kioskPlaceLabel } from '../utils/kioskOrder';
 import {
   AUTO_PRINT_KEY, DEVICE_STATION_KEY, PRINTED_KEY, STATIONS_KEY, formatTimer, kotDocument, lineCategory,
   lineSentMs, normalizeStations, printHtml, prunePrinted, selectionCategories, selectionLabel, slaLevelOf,
@@ -1140,6 +1141,11 @@ export default function KitchenMode({
                             <p className="text-xs font-bold opacity-90 mt-0.5">
                               👤 {order.waiterName || order.waiter || 'Ofitsiant'} • #{String(order.id).slice(-4)}
                             </p>
+                            {kioskInfoOf(order) && (
+                              <span className="inline-block mt-1 mr-1 px-2 py-0.5 rounded-md bg-white/90 text-sky-700 text-[10px] font-black uppercase">
+                                🖥️ Kiosk • {kioskPlaceLabel(kioskInfoOf(order).place)}
+                              </span>
+                            )}
                             {order.isPaidOrder && (
                               <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-white/90 text-emerald-700 text-[10px] font-black uppercase">
                                 💳 To'langan: tayyor bo'lgach kassaga xabar boradi

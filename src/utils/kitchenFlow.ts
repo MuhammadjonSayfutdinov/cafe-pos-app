@@ -24,6 +24,8 @@
 //   kitchenOpen          chek oshxona tugatmasdan to'langan: oshxona ekranida qoladi
 //   readyNotice          to'langan chek tayyor bo'ldi: { at, ackAt?, ackBy? }
 //   refundDue            to'langan chekdan rad etilgan taom puli (mijozga qaytariladi)
+//   kitchenHold          kiosk "Kassada to'layman" buyurtmasi to'lovni kutmoqda (supabase/kiosk.sql): oshxona ko'rmaydi,
+//                        kassa to'lovni olganda oshxonaga o'tadi (keepInKitchenOnPayment)
 
 import {
   CLOSED_ORDER_STATUSES,
@@ -145,10 +147,15 @@ export function kitchenSummary(order: unknown): KitchenSummary {
   return s;
 }
 
+/** Kiosk buyurtmasi kassada to'lovni kutmoqda (oshxonaga hali chiqmaydi) */
+export const isKitchenHeld = (order: unknown): boolean =>
+  isObj(order) && order.kitchenHold === true && !CLOSED.includes(statusOf(order));
+
 /** Oshxona ekranida ko'rinadimi: oshxonadagi chek yoki oshxona tugatmasdan to'langan chek */
 export function isKitchenVisible(order: unknown, now: number = Date.now()): boolean {
   if (!isObj(order)) return false;
   const st = statusOf(order);
+  if (isKitchenHeld(order)) return false;
   if (KITCHEN.includes(st)) return true;
   if (order.kitchenOpen !== true || st === ORDER_STATUS.CANCELLED || !CLOSED.includes(st)) return false;
   const created = num(order.createdAt) || num(order.closedAtMs);
@@ -596,10 +603,22 @@ export function cancelWholeOrder(order: Order, info: { by: string; reason: strin
   };
 }
 
-/** Kassada to'lanayotgan chek: oshxona hali tugatmagan bo'lsa, oshxona ekranida qoladi */
-export function keepInKitchenOnPayment(order: Order): Dict {
-  if (!KITCHEN.includes(statusOf(order)) || kitchenSummary(order).pending === 0) return {};
-  return { kitchenOpen: true, items: materializeOrder(order).items };
+/**
+ * Kassada to'lanayotgan chek: oshxona hali tugatmagan bo'lsa, oshxona ekranida qoladi.
+ * Kiosk buyurtmasi (kitchenHold) to'lov bilan oshxonaga o'tadi: taom taymeri to'lov vaqtidan boshlanadi.
+ */
+export function keepInKitchenOnPayment(order: Order, now: number = Date.now()): Dict {
+  const held = isKitchenHeld(order);
+  if (!KITCHEN.includes(statusOf(order)) || kitchenSummary(order).pending === 0) return held ? { kitchenHold: false } : {};
+  const items = materializeOrder(order).items;
+  if (!held) return { kitchenOpen: true, items };
+  return {
+    kitchenOpen: true,
+    kitchenHold: false,
+    kitchenReleasedAt: now,
+    kitchenRoundAt: now,
+    items: listOf(items).map(it => (pendingQtyOf(it, order) > 0 ? { ...it, kitchenSentAt: now } : it))
+  };
 }
 
 // =========================================================

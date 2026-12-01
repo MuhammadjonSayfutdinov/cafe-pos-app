@@ -46,7 +46,8 @@ export const KV_KEYS: readonly string[] = Object.freeze([
   'pos_qr_secret', // stol QR kalitlari siri (src/qr/tableKey.js); mijozga ko'rinmaydi
   'pos_qr_geofence', // "faqat kafe ichidan" buyurtma: kafe joylashuvi va radius (src/qr/tableKey.js)
   'pos_app_settings', // mijoz ilovasi: buyurtma/bron yoqilganmi, radius, bron kunlari (supabase/app.sql -> app_settings)
-  'pos_cafe_info' // kafe manzili, telefoni, ish vaqti, joylashuvi (mijoz ilovasi, supabase/app.sql -> app_info)
+  'pos_cafe_info', // kafe manzili, telefoni, ish vaqti, joylashuvi (mijoz ilovasi, supabase/app.sql -> app_info)
+  'pos_kiosk_settings' // kiosk: "Kassada to'layman" oshxonaga qachon, 60+15 s, tillar (supabase/kiosk.sql -> kiosk_settings)
 ]);
 
 export const isRecordCollection = (key: string): boolean => Object.prototype.hasOwnProperty.call(RECORD_COLLECTIONS, key);
