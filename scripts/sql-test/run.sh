@@ -5,7 +5,8 @@
 #   PGHOST=/var/tmp/pgtest PGPORT=54329 PGUSER=postgres bash scripts/sql-test/run.sh
 #   ... bash scripts/sql-test/run.sh twice   # SQL fayllarni ikki marta ishga tushirish ham xavfsizmi
 #
-# Natija oxirida "HAMMASI O'TDI", "TELEFON SINOVI O'TDI", "ILOVA SINOVI O'TDI" va "KIOSK SINOVI O'TDI" chiqishi kerak;
+# Natija oxirida "HAMMASI O'TDI", "TELEFON SINOVI O'TDI", "ILOVA SINOVI O'TDI", "KIOSK SINOVI O'TDI" va
+# "XODIM KIRISHI SINOVI O'TDI" chiqishi kerak;
 # "FAIL: ..." yoki ERROR - xato.
 set -o pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -32,3 +33,6 @@ for t in security-test phone-test app-test kiosk-test; do
   psql -X -q -d "$DB" -f "$DIR/$t.sql" 2>&1 \
     | sed 's/^psql:[^ ]*: //' | grep -E "^(NOTICE|ERROR|FAIL)|HAMMASI|O'TDI|LINE" | sed 's/NOTICE:  //'
 done
+# Telegram kodi, passkey, shubhali amallar, chegirma chegarasi (10-bo'lim): passkey imzolari Node'da yaratiladi
+{ node "$DIR/staff-auth-vectors.mjs"; cat "$DIR/staff-auth-test.sql"; } | psql -X -q -d "$DB" 2>&1 \
+  | sed 's/^psql:[^ ]*: //' | grep -E "^(NOTICE|ERROR|FAIL)|HAMMASI|O'TDI|LINE" | sed 's/NOTICE:  //'

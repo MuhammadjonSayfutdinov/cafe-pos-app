@@ -37,7 +37,9 @@ export default function CashierPaymentControls({
   onRemovePromo,
   promoError = '',
   appliedPromo = null,
-  hasPromos = false
+  hasPromos = false,
+  // Chegirma chegarasi rol bo'yicha (src/utils/discountLimits.ts): { text, over } yoki null
+  discountLimitInfo = null
 }) {
   const paymentMethods = [
     { id: 'Naqd', label: '💵 Naqd', activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-emerald-500/30' },
@@ -289,6 +291,15 @@ export default function CashierPaymentControls({
                 placeholder={discountType === 'percent' ? 'Necha foiz? (Masalan: 10)' : 'Necha so\'m? (Masalan: 15000)'}
                 className="w-full p-3.5 rounded-xl bg-gray-50 dark:bg-gray-900 border-2 border-brand-200 dark:border-gray-700 font-black text-sm text-gray-900 dark:text-white outline-hidden focus:border-brand-500"
               />
+
+              {discountLimitInfo && (
+                <p
+                  className={`text-[11px] font-black ${discountLimitInfo.over ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'}`}
+                  data-testid="discount-limit-hint"
+                >
+                  {discountLimitInfo.text}
+                </p>
+              )}
 
               {/* Tezkor chegirma tugmalari */}
               {discountType === 'percent' && (

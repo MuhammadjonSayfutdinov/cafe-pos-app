@@ -27,6 +27,10 @@ export interface VerifierEntry {
   twoFactorAt: number;
   /** Shu qurilmada oxirgi marta kirgan vaqt */
   usedAt: number;
+  /** Admin passkey'larining ochiq kalitlari (internetsiz kirishda imzo shu yerda tekshiriladi) */
+  passkeys?: unknown[];
+  /** Telegram kodi kiritilgan: shu vaqtgacha (ms) shu qurilmada qayta so'ralmaydi (server bergan) */
+  tgUntil?: number;
 }
 
 export type VerifierCache = Record<string, VerifierEntry>;
@@ -63,7 +67,9 @@ function normalizeEntry(raw: unknown): VerifierEntry | null {
     pinSetAt: numOf(raw.pinSetAt),
     twoFactor: isObject(raw.twoFactor) ? raw.twoFactor : null,
     twoFactorAt: numOf(raw.twoFactorAt),
-    usedAt: numOf(raw.usedAt)
+    usedAt: numOf(raw.usedAt),
+    passkeys: Array.isArray(raw.passkeys) ? raw.passkeys.filter(isObject) : [],
+    tgUntil: numOf(raw.tgUntil)
   };
 }
 
@@ -189,7 +195,9 @@ export function refreshFromOwnWrite(cache: VerifierCache, record: UserRecordLike
     pinSetAt: record.pinSetAt,
     twoFactor: isObject(record.twoFactor) ? record.twoFactor : null,
     twoFactorAt: record.twoFactorAt,
-    usedAt: cache[id].usedAt || now
+    usedAt: cache[id].usedAt || now,
+    passkeys: cache[id].passkeys,
+    tgUntil: cache[id].tgUntil
   });
   return entry ? { ...cache, [id]: entry } : cache;
 }

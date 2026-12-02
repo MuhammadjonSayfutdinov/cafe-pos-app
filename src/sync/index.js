@@ -26,7 +26,7 @@ export async function setupSync() {
       transport = createHubTransport({ baseUrl: servedByHub ? '' : env.VITE_HUB_URL });
     } else if (useFake) {
       const { createFakeTransport } = await import('./fakeTransport');
-      transport = createFakeTransport({ url: env.VITE_FAKE_SYNC_URL });
+      transport = createFakeTransport({ url: env.VITE_FAKE_SYNC_URL, secure: env.VITE_FAKE_SECURE === '1' });
     } else {
       // Supabase kutubxonasi alohida faylda: sinxronlash o'chiq bo'lsa umuman yuklanmaydi
       const { createSupabaseTransport } = await import('./supabaseTransport');

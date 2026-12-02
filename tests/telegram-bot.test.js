@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CONTACT_BUTTON,
   createHandler,
+  flushOutbox,
   formatPhone,
   serviceKey,
   setupBot,
@@ -120,6 +121,73 @@ describe('/start <token>', () => {
     await webhook(handler, { update_id: 3, message: { chat: { id: 9, type: 'private' }, from: { id: 9, is_bot: true }, text: `/start ${TOKEN}` } });
     expect(calls.rpc).toHaveLength(0);
     expect(calls.tg).toHaveLength(0);
+  });
+});
+
+describe('xodimni ulash (/start st_<token>, security.sql 10-bo\'lim)', () => {
+  it("token xodimga bog'lanadi, javobda xodim ismi", async () => {
+    const { handler, calls } = makeDeps({ rpcReply: () => ({ ok: true, name: 'Ali', cafe: 'Choyxona' }) });
+    await webhook(handler, update({ text: `/start st_${TOKEN}` }));
+    expect(calls.rpc).toEqual([expect.objectContaining({
+      fn: 'tg_staff_link',
+      args: { p_token: TOKEN, p_tg_user: 555, p_chat: 555, p_first_name: 'Ali', p_username: 'ali' }
+    })]);
+    expect(calls.tg[0].payload.text).toContain('«Ali»');
+    expect(calls.tg[0].payload.text).toContain('Choyxona');
+  });
+
+  it("eskirgan yoki boshqa xodimga ulangan Telegram - tushuntirish", async () => {
+    for (const [reason, word] of [['expired', 'eskirgan'], ['taken', 'boshqa xodimga']]) {
+      const { handler, calls } = makeDeps({ rpcReply: () => ({ ok: false, reason }) });
+      await webhook(handler, update({ text: `/start st_${TOKEN}` }));
+      expect(calls.tg[0].payload.text).toContain(word);
+    }
+    const { handler, calls } = makeDeps();
+    await webhook(handler, update({ text: '/start st_xyz' }));
+    expect(calls.rpc).toHaveLength(0);
+  });
+});
+
+describe("xabarlar navbati (?flush=1)", () => {
+  const items = [
+    { id: 1, chat_id: 5001, text: '🔐 <b>Kafe</b>\nSmena kodi: <b>123456</b>' },
+    { id: 2, chat_id: 9001, text: '🚨 <b>Kafe: shubhali amal</b>' }
+  ];
+
+  it("navbatdagi xabarlar HTML bilan yuboriladi, natija bazaga yoziladi", async () => {
+    const { handler, calls } = makeDeps({
+      rpcReply: (fn) => (fn === 'tg_outbox_take' ? items : { ok: true }),
+      tgReply: (method, body) => (body.chat_id === 9001 ? { ok: false, description: 'Forbidden: bot was blocked by the user' } : { ok: true })
+    });
+    const res = await handler(new Request(`${SB}/functions/v1/telegram-bot?flush=1`));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ ok: true, sent: 1, failed: 1 });
+    expect(calls.tg.map(c => c.payload)).toEqual([
+      expect.objectContaining({ chat_id: 5001, parse_mode: 'HTML', text: items[0].text }),
+      expect.objectContaining({ chat_id: 9001, parse_mode: 'HTML' })
+    ]);
+    expect(calls.rpc.map(c => c.fn)).toEqual(['tg_outbox_take', 'tg_outbox_done']);
+    expect(calls.rpc[1].args.p_results).toEqual([
+      { id: 1, ok: true, error: null },
+      { id: 2, ok: false, error: 'Forbidden: bot was blocked by the user' }
+    ]);
+  });
+
+  it("bo'sh navbat - Telegram'ga so'rov yo'q; SQL yangilanmagan - no_sql", async () => {
+    const empty = makeDeps({ rpcReply: () => [] });
+    expect(await flushOutbox(empty.deps, BOT_TOKEN)).toMatchObject({ ok: true, sent: 0, failed: 0 });
+    expect(empty.calls.tg).toHaveLength(0);
+    expect(empty.calls.rpc).toHaveLength(1);
+    const old = makeDeps({ rpcReply: () => new Response('{"message":"Could not find the function public.tg_outbox_take"}', { status: 404 }) });
+    expect(await flushOutbox(old.deps, BOT_TOKEN)).toMatchObject({ ok: false, error: 'no_sql' });
+  });
+
+  it("bot tokeni yo'q - hech narsa yuborilmaydi", async () => {
+    const { handler, calls } = makeDeps({ env: { TELEGRAM_BOT_TOKEN: '' } });
+    const body = await (await handler(new Request(`${SB}/functions/v1/telegram-bot?flush=1`, { method: 'POST' }))).json();
+    expect(body).toMatchObject({ ok: false, error: 'no_token' });
+    expect(calls.rpc).toHaveLength(0);
   });
 });
 

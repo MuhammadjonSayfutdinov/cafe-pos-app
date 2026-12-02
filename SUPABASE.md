@@ -327,7 +327,71 @@ Buyurtma kassaga "Olib ketish #N" bo'lib 🖥️ belgisi bilan tushadi. Standart
    oshxona tayyor desa "Tayyor! Olib keting".
 5. Kioskda taom tanlab, ekranga tegmasdan kuting: 60 s - "Hali shu yerdamisiz?", yana 15 s - kutish ekrani.
 
-## 10. Pilot oldidan tekshiruv ro'yxati
+## 10. Xodimlar kirishi: Telegram kodi, passkey, shubhali amallar, chegirma chegarasi
+
+`security.sql` ning 10-bo'limi (2026-12-02). To'rt narsa:
+
+- **✈️ Smena boshida Telegram kodi (xodimlar).** Xodim PIN'ni tergach, kafe botidan (7-bo'limdagi bot) uning
+  Telegram'iga 6 raqamli kod keladi. Kod kiritilgach shu qurilmada smena davomida (standart 12 soat) qayta
+  so'ralmaydi. PIN'ni bilib olgan begona odam xodim telefonisiz kira olmaydi. Qaysi rollardan so'rash, necha soatda
+  bir marta va "qat'iy" rejim (Telegram ulanmagan xodim kira olmaydi) - admin tanlaydi. Internet bo'lmasa xodim
+  avvalgidek kiradi, kod internet qaytganda so'raladi (kiritmasa - tizimdan chiqadi).
+- **🔑 Passkey (adminlar uchun 3-bosqich).** PIN va Authenticator kodidan keyin barmoq izi, yuz yoki qurilma PIN'i.
+  Passkey qaysi qurilmada qo'shilgan bo'lsa, o'sha qurilmada ishlaydi (Chrome'da telefon bilan QR orqali ham).
+  Imzo serverda tekshiriladi. Qurilma yo'qolsa - Authenticator zaxira kodi bilan kiriladi (Egaga Telegram xabari
+  boradi), keyin eski passkey o'chiriladi. Passkey faqat **https** sayt manzilida ishlaydi (Vercel manzili), IP
+  manzil (192.168...) va mahalliy serverda emas. Rahbar tasdig'ida (PIN himoyasi) passkey so'ralmaydi.
+- **🚨 Shubhali amallar hisoboti.** Server o'zi jurnal yuritadi: xato PIN/kod va blok, yangi/bloklangan qurilma,
+  ruxsatsiz o'zgartirish urinishi, chegirma chegarasidan oshish, Ega va xavfsizlik sozlamasi o'zgarishi, boshqa
+  xodimga yangi PIN, ikki bosqichli kirishni o'chirish, xodim/jurnal/cheklarni o'chirish. Ko'rish: **Statistika →
+  "🚨 Shubhali amallar"** (+ cheklardan: pre-chekdan keyin chegirma, tayyor taomni bekor qilish, pul qaytarish,
+  kamomad) → **📤 Telegramga yuborish**. Smena yopilganda xulosa Telegram xabarnomasiga o'zi boradi. Eng xavflilari
+  (blok, chegaradan oshgan chegirma, Ega almashishi, jurnal o'chirilishi...) darhol Egaga kafe boti orqali keladi
+  (Ega o'z kartasida "✈️ Telegram ulash" qilgan bo'lsa).
+- **🏷️ Chegirma chegarasi rol bo'yicha.** Kassir va admin qo'lda necha foiz / so'mgacha chegirma bera oladi -
+  faqat Ega belgilaydi. Oshsa, kassada chegarasi yetadigan rahbar (yoki Ega) PIN bilan tasdiqlaydi; kim bergani va
+  kim tasdiqlagani chekka yoziladi, server buni tekshiradi va oshganini jurnalga yozadi.
+
+### 10.1. SQL va bot
+
+1. **Yangilangan** [`supabase/security.sql`](supabase/security.sql) → SQL Editor → **Run** ("Success. No rows
+   returned"). Ma'lumot o'chmaydi, qurilmalar tasdig'i saqlanadi. `phone.sql` (7.2) avval ishga tushirilgan bo'lsin.
+2. **Edge Function'ni yangilang:** Edge Functions → `telegram-bot` → **Code** → eski kodni to'liq o'chirib,
+   yangi [`supabase/functions/telegram-bot/index.ts`](supabase/functions/telegram-bot/index.ts) ni joylang →
+   **Deploy**. JWT o'chiq va `TELEGRAM_BOT_TOKEN` siri o'zgarmaydi.
+3. Tekshirish: brauzerda `https://<loyiha>.supabase.co/functions/v1/telegram-bot?flush=1` → javobda
+   `"ok": true` (navbatda xabar bo'lmasa `"sent": 0`). `"error": "no_sql"` - 1-qadam bajarilmagan.
+
+### 10.2. Yoqish
+
+1. **Boshqaruv → Tizim Sozlamalari → "🔐 Xodimlar kirishi va chegirma"**: "✈️ Smena boshida Telegram kodi" ni
+   yoqing, rollarni va soatni tanlang ("✅ Bot: @..." yozuvi chiqishi kerak).
+2. **Xodimlar va Parollar** → har bir xodim kartasida **"✈️ Telegram ulash (smena kodi)"** → QR kod chiqadi →
+   xodim o'z telefonida kamerani ochib skaner qiladi → Telegram'da **Start** → oyna o'zi "✅ Ulandi" bo'ladi.
+   Ega ham o'z kartasida ulasin (xavfli hodisa xabarlari uchun).
+3. Passkey: har bir admin **o'z kartasida** (avval "🔐 Ikki bosqichli kirish" yoqilgan bo'lsin) **"🔑 Passkey
+   (barmoq izi) qo'shish"** → nom → **➕ Shu qurilmada passkey qo'shish** → barmoq izi.
+4. Chegirma chegarasi (faqat Ega): shu bo'limda "🏷️ Chegirma chegarasi" ni yoqing, kassir va admin uchun foiz /
+   so'm → **💾 Chegarani saqlash**.
+
+### 10.3. Sinab ko'rish
+
+1. Telegram ulangan xodim chiqib qayta kirsin: PIN'dan keyin "✈️ Smena kodi" oynasi, Telegram'ga kod keladi →
+   kodni tering → ekran ochiladi. Qayta kirsa (12 soat ichida, shu qurilmada) kod so'ralmaydi.
+2. Passkey qo'shgan admin chiqib qayta kirsin: PIN → Authenticator kodi → "👆 Barmoq izi bilan tasdiqlash".
+3. Kassada kassir 20% chegirma (chegara 10%) bersin → "⚠️ chegaradan oshdi" → "To'lovni Yakunlash" → rahbar PIN'i
+   so'raladi (faqat chegarasi yetadigan admin yoki Ega).
+4. Statistika → "🚨 Shubhali amallar": ro'yxat va "📤 Telegramga yuborish".
+
+| Belgi | Sabab va yechim |
+|-------|-----------------|
+| Kod kelmayapti | Xodim botda Start bosganmi ("✈️ Telegram ulangan" kartada). 10.1, 3-qadamdagi havolani oching. Bot ulanmagan bo'lsa (7-bo'lim) kod so'ralmaydi |
+| "Telegram ulanmagan" xatosi bilan xodim kira olmaydi | "Qat'iy" rejim yoqilgan: xodimni ulang yoki rejimni o'chiring |
+| "Bu saytda passkey yo'q" | Passkey boshqa manzilda qo'shilgan (masalan, boshqa domen). Shu saytda qayta qo'shing, kirish uchun zaxira kod |
+| Admin passkey qurilmasini ham, zaxira kodlarni ham yo'qotdi | Ega uning kartasida "🔑 Passkey" → O'chirish. Ega o'zi bo'lsa: SQL Editor → `update public.pos_staff_secrets set passkeys = '[]' where user_id = '1'; update public.pos_records set data = public.pos_public_user(id, data), updated_by = 'sql' where collection = 'pos_users';` (`'1'` - Ega id si) |
+| Hisobotda "Server jurnali faqat Ega va Jurnal huquqli adminga" | To'g'ri: boshqalar faqat cheklardan olingan qismini ko'radi |
+
+## 11. Pilot oldidan tekshiruv ro'yxati
 
 - [ ] Admin va barcha xodimlarning PIN kodlari almashtirilgan ("Xodimlar va Parollar")
 - [ ] Menyu, narxlar, stollar va kategoriyalar kiritilgan
@@ -342,6 +406,8 @@ Buyurtma kassaga "Olib ketish #N" bo'lib 🖥️ belgisi bilan tushadi. Standart
 - [ ] (Ixtiyoriy) Kiosk: 9-bo'lim bo'yicha `kiosk.sql` ishga tushirilgan, kiosk ulangan, sinov buyurtmasi kassada to'landi
 - [ ] `supabase/security.sql` ishga tushirilgan; "📱 Qurilmalar" da barcha qurilmalar 🟢 va nomlangan; yangi
   qurilma (masalan, boshqa brauzer) ulanganda tasdiqlash oynasi chiqdi
+- [ ] (Ixtiyoriy) 10-bo'lim: xodimlar Telegram'ga ulangan, smena kodi keldi; admin passkey qo'shdi; chegirma
+  chegarasi belgilangan; Statistika → "🚨 Shubhali amallar" ochiladi
 - [ ] Sinov: ofitsiant planshetidan buyurtma → oshxona ekranida chiqdi → kassada to'landi
 - [ ] Sinov: Wi-Fi o'chirildi → buyurtma berildi (`📴 Oflayn`) → Wi-Fi yoqildi → boshqa qurilmaga yetib keldi
 - [ ] Har kuni ish oxirida zaxira nusxa: Boshqaruv → Tizim Sozlamalari → zaxira nusxani yuklab olish
@@ -403,3 +469,6 @@ npx vite preview --outDir dist-e2e --port 4174
 ```
 
 Kirish: istalgan email, parol `parol123`. Ikki xil brauzer profilida oching: ular ikki qurilma bo'lib ishlaydi.
+Server xavfsizligi taqlidi (PIN serverda, Telegram kodi, passkey, shubhali amallar): build'ga `VITE_FAKE_SECURE=1`
+qo'shing. Xodimni botga ulash - `POST /__tg {"action":"staff","token":"<st_ dan keyingi qism>"}`, yuborilgan kodlar -
+`GET /__state` → `tgOutbox`, passkey o'rniga zaxira kod - `1234512345`.

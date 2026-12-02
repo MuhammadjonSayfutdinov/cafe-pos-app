@@ -4,6 +4,7 @@ import StatsOverviewCards from './StatsOverviewCards';
 import StatsPaymentBreakdown from './StatsPaymentBreakdown';
 import StatsPopularItems from './StatsPopularItems';
 import StatsLossReport from './StatsLossReport';
+import StatsSuspiciousReport from './StatsSuspiciousReport';
 import PrintReceiptModal from './PrintReceiptModal';
 import { getRecordTimeMs } from '../utils/dates';
 import { CLOSED_ORDER_STATUSES, ORDER_STATUS, PAYMENT_METHOD } from '../constants/orderStatus';
@@ -1822,6 +1823,13 @@ export default function StatsMode({
 
       {/* Rad etilgan va bekor qilingan taomlar (sabab, oshpaz, xodim, summa) */}
       <StatsLossReport
+        orders={safeOrders}
+        activeDateRange={activeDateRange}
+        cafeName={stickyCafeName}
+      />
+
+      {/* Shubhali amallar: xato PIN, chegirma chegarasi, bekor qilish, pul qaytarish (src/utils/suspiciousReport.ts) */}
+      <StatsSuspiciousReport
         orders={safeOrders}
         activeDateRange={activeDateRange}
         cafeName={stickyCafeName}

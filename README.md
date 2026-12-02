@@ -123,12 +123,18 @@ Kiosk (sozlamalar, ekran uslubi, 60+15 s taymer, uch til, "Kassada to'layman" - 
 npm run test:kiosk
 ```
 
+Xodim kirishi (smena boshida Telegram kodi, admin passkey - CBOR va imzo), chegirma chegarasi, shubhali amallar hisoboti:
+
+```bash
+npm run test:staff
+```
+
 `supabase/security.sql`, `supabase/phone.sql`, `supabase/app.sql` va `supabase/kiosk.sql` ning o'zini mahalliy PostgreSQL'da sinash (faqat dasturchi kompyuterida, PostgreSQL kerak):
 `scripts/sql-test/run.sh` faylining boshidagi izohga qarang.
 
 Barcha tekshiruvlar bittada (oshxona, huquqlar, mijoz ekrani, yo'qotish hisoboti, cheklarni birlashtirish,
 sexlar va KOT, qaytarish, olib ketish, chek summasi, promo-kod, buyurtma turi, qoralamalar, server xavfsizligi,
-telefon tasdig'i va Telegram bot, mijoz ilovasi, kiosk):
+telefon tasdig'i va Telegram bot, mijoz ilovasi, kiosk, xodim kirishi va shubhali amallar):
 
 ```bash
 npm test

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { signOut, syncNow } from '../sync/engine';
-import { approveThisDevice } from '../sync/staffAuth';
+import { approveThisDevice, stepFromServer } from '../sync/staffAuth';
+import LoginStepModal from './LoginStepModal';
 import { confirmAsync, notify } from '../utils/notify';
 
 // Server xavfsizligi (supabase/security.sql): kafe hisobiga ulangan, lekin hali tasdiqlanmagan yoki
@@ -15,6 +16,7 @@ const REASON_TEXT = {
   bad_code: "❌ Authenticator kodi noto'g'ri.",
   reused: '⏳ Bu kod hozirgina ishlatilgan: ilovada yangi kod chiqishini kuting.',
   not_allowed: "⛔️ Bu admin qurilmalarni tasdiqlay olmaydi (Ega yoki \"Tizim sozlamalari\" huquqi kerak).",
+  need_passkey: "🔑 Admin passkey'i (barmoq izi) bilan tasdiqlang.",
   revoked: '⛔️ Qurilma bloklangan.',
   offline: "📴 Server bilan aloqa yo'q. Internetni tekshiring."
 };
@@ -29,6 +31,8 @@ export default function DeviceApprovalScreen({ security }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [lockS, setLockS] = useState(0);
+  // Admin passkey qo'shgan bo'lsa: 3-bosqich (barmoq izi), src/components/LoginStepModal.jsx
+  const [step, setStep] = useState(null);
 
   useEffect(() => {
     if (lockS <= 0) return undefined;
@@ -66,6 +70,13 @@ export default function DeviceApprovalScreen({ security }) {
       setError(`🔐 ${res.name || 'Admin'}: Authenticator ilovasidagi kodni kiriting.`);
       return;
     }
+    const next = stepFromServer(res);
+    if (next) {
+      setStep(next);
+      setPin('');
+      setCode('');
+      return;
+    }
     if (Number(res.wait_s) > 0 || res.reason === 'locked') {
       setLockS(Number(res.wait_s) || 30);
       setError(`⛔️ Juda ko'p xato urinish. ${Number(res.wait_s) || 30} soniya kuting.`);
@@ -87,6 +98,18 @@ export default function DeviceApprovalScreen({ security }) {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-gray-100 dark:bg-gray-900">
+      {step && (
+        <LoginStepModal
+          step={step}
+          title="🔑 Qurilmani tasdiqlash: passkey"
+          onDone={() => {
+            setStep(null);
+            syncNow();
+            notify(`✅ Qurilma tasdiqlandi (${step.name || 'admin'})`);
+          }}
+          onCancel={() => setStep(null)}
+        />
+      )}
       <div className="w-full max-w-md bg-white dark:bg-gray-800 rounded-3xl p-6 sm:p-8 shadow-xl border border-gray-100 dark:border-gray-700 space-y-4">
         <div className="text-center">
           <div className="text-4xl mb-2">{revoked ? '⛔️' : '🔐'}</div>

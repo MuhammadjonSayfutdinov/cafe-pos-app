@@ -13,7 +13,11 @@
 //  - Telegram webhook (POST, "X-Telegram-Bot-Api-Secret-Token" sarlavhasi bilan):
 //      "/start <token>" -> tokenni shu Telegram foydalanuvchisiga bog'laydi, "📱 Raqamimni yuborish" tugmasi;
 //      kontakt -> raqam aynan yuborgan odamniki bo'lsa (contact.user_id = from.id) tasdiqlanadi.
+//      "/start st_<token>" -> xodimni shu Telegram hisobiga ulaydi (admin "✈️ Telegram ulash" QR kodi, security.sql 10-bo'lim).
 //    Sarlavha noto'g'ri bo'lsa - 401 (boshqa odam soxta "tasdiq" yubora olmaydi).
+//  - ?flush=1 (GET/POST, ishonchli qurilmalar turtadi): navbatdagi xabarlarni yuboradi - xodimga smena kodi,
+//    Egaga xavfli hodisa xabari (security.sql: tg_outbox_take / tg_outbox_done). Xabarni faqat server yozadi,
+//    bu manzil faqat navbatni bo'shatadi: begona odam chaqirsa ham yangi xabar paydo bo'lmaydi.
 //
 // Bot tokeni faqat shu funksiya sirida (TELEGRAM_BOT_TOKEN): qurilmalarda ham, bazada ham yo'q.
 // Bazaga server kaliti bilan faqat phone.sql dagi tg_* funksiyalari orqali yoziladi.
@@ -23,6 +27,7 @@ export const FUNCTION_NAME = 'telegram-bot';
 const TG_API = 'https://api.telegram.org';
 const START_RE = /^\/start(?:@\w+)?(?:\s+(\S+))?\s*$/;
 const TOKEN_RE = /^[0-9a-f]{32}$/;
+const STAFF_TOKEN_RE = /^st_([0-9a-f]{32})$/;
 const BOT_TOKEN_RE = /^\d{5,15}:[A-Za-z0-9_-]{30,64}$/;
 
 export interface Deps {
@@ -73,7 +78,12 @@ export const TEXT = {
   rate: 'Juda ko\'p urinish. 10 daqiqadan keyin qayta urinib ko\'ring.',
   badPhone: 'Raqamni o\'qib bo\'lmadi. Pastdagi tugma orqali qayta yuboring.',
   welcome: 'Assalomu alaykum! Bu bot kafe mijozlarining telefon raqamini tasdiqlaydi.\n\n' +
-    'Kafe sahifasida (stoldagi QR kod) «📱 Raqamni tasdiqlash» ni bosing - shu yerga qaytib kelasiz.',
+    'Kafe sahifasida (stoldagi QR kod) «📱 Raqamni tasdiqlash» ni bosing - shu yerga qaytib kelasiz.\n\n' +
+    'Kafe xodimisiz? Admin ekranidagi «✈️ Telegram ulash» QR kodini telefoningiz bilan skaner qiling.',
+  staffLinked: (name: string, cafe: unknown) => `✅ ${cafeLine(cafe)}Siz «${name}» sifatida ulandingiz.\n\n` +
+    'Smena boshida kirish kodi shu yerga keladi. Kodni hech kimga aytmang: kirayotgan siz bo\'lmasangiz, rahbarga xabar bering.',
+  staffExpired: 'Bu havola eskirgan yoki ishlatilgan. Admin «✈️ Telegram ulash» ni qayta bossin va yangi QR kodni skaner qiling.',
+  staffTaken: 'Bu Telegram hisobi boshqa xodimga ulangan. Avval admin o\'sha xodimning Telegram\'ini uzsin.',
   error: 'Hozir server javob bermadi. Birozdan keyin qayta urinib ko\'ring.'
 };
 
@@ -108,6 +118,11 @@ export const functionUrl = (env: Deps['env']): string =>
   `${String(env('SUPABASE_URL') || '').replace(/\/+$/, '')}/functions/v1/${FUNCTION_NAME}`;
 
 async function rpc(deps: Deps, fn: string, args: Json): Promise<Json> {
+  const body = await rpcRaw(deps, fn, args);
+  return body && typeof body === 'object' && !Array.isArray(body) ? (body as Json) : {};
+}
+
+async function rpcRaw(deps: Deps, fn: string, args: Json): Promise<unknown> {
   const base = String(deps.env('SUPABASE_URL') || '').replace(/\/+$/, '');
   const key = serviceKey(deps.env);
   if (!base || !key) throw new Error('SUPABASE_URL yoki server kaliti yo\'q');
@@ -126,7 +141,7 @@ async function rpc(deps: Deps, fn: string, args: Json): Promise<Json> {
     const msg = body && typeof body === 'object' && 'message' in body ? String((body as Json).message) : text;
     throw new Error(`${fn}: ${res.status} ${msg}`.slice(0, 300));
   }
-  return body && typeof body === 'object' ? (body as Json) : {};
+  return body;
 }
 
 async function tg(deps: Deps, token: string, method: string, payload: Json): Promise<Json> {
@@ -179,6 +194,21 @@ export async function handleUpdate(update: TgUpdate, deps: Deps, token: string):
         await send(deps, token, chatId, TEXT.welcome);
         return;
       }
+      const staff = STAFF_TOKEN_RE.exec(param);
+      if (staff) {
+        // Xodimni ulash (security.sql -> tg_staff_link): smena kodi va xavfsizlik xabarlari shu chatga
+        const res = await rpc(deps, 'tg_staff_link', {
+          p_token: staff[1],
+          p_tg_user: from.id,
+          p_chat: chatId,
+          p_first_name: String(from.first_name || ''),
+          p_username: String(from.username || '')
+        });
+        if (res.ok === true) await send(deps, token, chatId, TEXT.staffLinked(String(res.name || 'xodim'), res.cafe), removeKeyboard);
+        else if (res.reason === 'taken') await send(deps, token, chatId, TEXT.staffTaken);
+        else await send(deps, token, chatId, TEXT.staffExpired);
+        return;
+      }
       if (!TOKEN_RE.test(param)) {
         await send(deps, token, chatId, TEXT.expired);
         return;
@@ -202,6 +232,52 @@ export async function handleUpdate(update: TgUpdate, deps: Deps, token: string):
     console.error('telegram-bot:', e instanceof Error ? e.message : e);
     await send(deps, token, chatId, TEXT.error).catch(() => undefined);
   }
+}
+
+// ?flush=1: navbatdagi xabarlar (smena kodi, xavfli hodisa) - security.sql 10-bo'lim
+export interface FlushResult extends Json {
+  ok: boolean;
+  sent: number;
+  failed: number;
+  error?: string;
+}
+
+export async function flushOutbox(deps: Deps, token: string, limit = 20): Promise<FlushResult> {
+  let items: unknown;
+  try {
+    items = await rpcRaw(deps, 'tg_outbox_take', { p_limit: limit });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    const noSql = /could not find the function|schema cache|PGRST202|404/i.test(msg);
+    return { ok: false, sent: 0, failed: 0, error: noSql ? 'no_sql' : 'db' };
+  }
+  const list = Array.isArray(items) ? items as Json[] : [];
+  const results: Json[] = [];
+  let sent = 0;
+  for (const item of list) {
+    const chatId = Number(item.chat_id);
+    const text = typeof item.text === 'string' ? item.text : '';
+    if (!Number.isFinite(chatId) || !text) {
+      results.push({ id: item.id, ok: false, error: 'bad_item' });
+      continue;
+    }
+    let res: Json;
+    try {
+      res = await tg(deps, token, 'sendMessage', { chat_id: chatId, text, parse_mode: 'HTML', disable_web_page_preview: true });
+    } catch (e) {
+      res = { ok: false, description: e instanceof Error ? e.message : String(e) };
+    }
+    if (res.ok === true) sent += 1;
+    results.push({ id: item.id, ok: res.ok === true, error: res.ok === true ? null : String(res.description || 'xato').slice(0, 200) });
+  }
+  if (results.length > 0) {
+    try {
+      await rpc(deps, 'tg_outbox_done', { p_results: results });
+    } catch (e) {
+      console.error('telegram-bot flush:', e instanceof Error ? e.message : e);
+    }
+  }
+  return { ok: true, sent, failed: results.length - sent };
 }
 
 export interface SetupResult extends Json {
@@ -324,6 +400,12 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
       } catch (e) {
         return json(200, { ok: false, error: 'network', message: `⛔ Telegram bilan bog'lanib bo'lmadi: ${e instanceof Error ? e.message : e}` });
       }
+    }
+
+    if (url.searchParams.has('flush')) {
+      const botToken = String(deps.env('TELEGRAM_BOT_TOKEN') || '').trim();
+      if (!botToken) return json(200, { ok: false, sent: 0, failed: 0, error: 'no_token' });
+      return json(200, await flushOutbox(deps, botToken));
     }
 
     if (req.method !== 'POST') return json(404, { ok: false, message: 'Bu manzil Telegram bot uchun' });

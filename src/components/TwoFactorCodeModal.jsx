@@ -22,7 +22,7 @@ import { notify } from '../utils/notify';
 // Oyna doim to'q rangda va body'ga chiqariladi (portal): boshqa oynalar ustida turadi.
 //
 // checkCode (ixtiyoriy): kod serverda tekshiriladi (supabase/security.sql, shu qurilmada sir yo'q):
-// (code, 'totp' | 'backup') => Promise<{ ok } | { ok: false, message }>. onVerified(user, { code, kind }).
+// (code, 'totp' | 'backup') => Promise<{ ok, step? } | { ok: false, message }>. onVerified(user, { code, kind, step }).
 
 const GUARD_SCOPE = 'second_factor';
 
@@ -81,7 +81,8 @@ export default function TwoFactorCodeModal({
         audit('Zaxira kod ishlatildi', `${userName}: ikki bosqichli kirishda zaxira kod ishlatildi`);
         notify("Zaxira kod ishlatildi. Kodlar kam qolsa: Admin → Xodimlar, ikki bosqichli kirishni o'chirib qayta yoqing.", 'info');
       }
-      if (typeof onVerified === 'function') onVerified(user, { code: value, kind: mode });
+      // res.step - server keyingi bosqichni so'radi (passkey / Telegram kodi): chaqiruvchi LoginStepModal ochadi
+      if (typeof onVerified === 'function') onVerified(user, { code: value, kind: mode, step: res.step || null });
       return;
     }
     setTimeout(() => setCode(''), 300);

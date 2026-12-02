@@ -15,8 +15,13 @@
 //   app_cancel_booking, app_customer_phone (soddalashtirilgan; vaqt - Toshkent, UTC+5)
 // Kiosk (supabase/security.sql 9-bo'lim, supabase/kiosk.sql): kiosk_hello, kiosk_menu, kiosk_submit_order, kiosk_receipt,
 //   pos_kiosk_list, pos_kiosk_pair, pos_kiosk_update (xodim huquqi tekshirilmaydi). Kiosk kodini olish: GET /__state -> kiosks
+// Server xavfsizligi (supabase/security.sql, soddalashtirilgan; ilova VITE_FAKE_SECURE=1 bilan build qilinadi):
+//   pos_device_hello (qurilma doim ishonchli), pos_push_records/kv, pos_pin_check (PIN xeshi yozuvdan), kirish bosqichlari -
+//   pos_auth_step (Telegram kodi, passkey imzosi Node crypto bilan), pos_staff_tg_*, pos_passkey_*, pos_security_report,
+//   chegirma chegarasi (pos_discount_limits). Xodimni botga ulash: POST /__tg {"action":"staff","token":"<st_ dan keyingi>"},
+//   yuborilgan kodlar: GET /__state -> tgOutbox. Telegram'ga yuborish o'rniga: /functions/v1/telegram-bot?flush=1
 import http from 'node:http';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, createPublicKey, randomBytes, randomUUID, verify as cryptoVerify } from 'node:crypto';
 
 const PORT = Number(process.env.PORT || 8787);
 const PASSWORD = 'parol123';
@@ -550,6 +555,313 @@ const rpc = {
   }
 };
 
+// ---------- server xavfsizligi (security.sql, soddalashtirilgan) ----------
+const sec = {
+  staff: null, staffUntil: 0, fails: 0, lockedUntil: 0,
+  tickets: new Map(), staffTg: new Map(), tgLinks: new Map(), tgPass: new Map(), passkeys: new Map(),
+  outbox: [], events: []
+};
+const resetSecurity = () => {
+  Object.assign(sec, { staff: null, staffUntil: 0, fails: 0, lockedUntil: 0, tickets: new Map(), staffTg: new Map(),
+    tgLinks: new Map(), tgPass: new Map(), passkeys: new Map(), outbox: [], events: [] });
+};
+const b64u = (b) => Buffer.from(b).toString('base64url');
+const userRec = (id) => live('pos_users').find(r => r.id === String(id)) || null;
+const pinDigest = (pin, salt, iter) => {
+  const sb = Buffer.from(salt, 'hex');
+  let d = createHash('sha256').update(`${salt}|${pin}`, 'utf8').digest();
+  for (let i = 1; i < iter; i++) d = createHash('sha256').update(Buffer.concat([d, sb])).digest();
+  return d.toString('hex');
+};
+const pinMatches = (hash, pin) => {
+  const m = /^s1\$(\d+)\$([0-9a-f]+)\$([0-9a-f]{64})$/.exec(String(hash || ''));
+  return Boolean(m) && pinDigest(pin, m[2], Number(m[1])) === m[3];
+};
+const base32 = (s) => {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0; let val = 0; const out = [];
+  for (const ch of String(s || '').toUpperCase().replace(/[\s=-]/g, '')) {
+    val = (val << 5) | A.indexOf(ch); bits += 5;
+    if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; }
+  }
+  return Buffer.from(out);
+};
+const hotp = (key, counter) => {
+  const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(counter));
+  const mac = createHmac('sha1', key).update(msg).digest();
+  const off = mac[19] & 15;
+  return String(((mac.readUInt32BE(off) & 0x7fffffff) % 1000000)).padStart(6, '0');
+};
+const totpOk = (secret, code) => {
+  const now = Math.floor(Date.now() / 30000);
+  return [now - 1, now, now + 1].some(st => hotp(base32(secret), st) === String(code || '').replace(/\D/g, ''));
+};
+const ownerIdOf = () => {
+  const admins = live('pos_users').filter(r => String(r.data.role || '').toLowerCase() === 'admin');
+  const o = kv.get('pos_owner')?.value?.id;
+  return (admins.find(a => a.id === String(o)) || admins.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))[0])?.id || null;
+};
+// whoId: kirish paytidagi hodisa kirayotgan xodimniki (security.sql -> pos_sec_event bilan bir xil)
+const secEvent = (kind, level, subject, details = {}, whoId = null) => {
+  sec.events.unshift({ id: sec.events.length + 1, at: Date.now(), kind, level, device: 'Sinov qurilma', staff: userRec(whoId ?? sec.staff)?.data.name || '', subject, details });
+  if (level === 'alert') {
+    const owner = ownerIdOf();
+    const g = owner && sec.staffTg.get(owner);
+    if (g) sec.outbox.push({ id: sec.outbox.length + 1, chat_id: g.chat, kind: 'alert', text: `🚨 shubhali amal\n${subject}`, sent: false });
+  }
+};
+const deviceState = () => ({
+  installed: true, version: 1, status: 'trusted', label: 'Sinov qurilma', session: 'fake',
+  staff: sec.staff && sec.staffUntil > Date.now() ? { id: sec.staff, name: userRec(sec.staff)?.data.name || '', until: new Date(sec.staffUntil).toISOString() } : null,
+  hidden: [], locked_s: Math.max(0, Math.ceil((sec.lockedUntil - Date.now()) / 1000)),
+  tg_outbox: sec.outbox.filter(m => !m.sent).length
+});
+const publicUser = (id, data) => {
+  const v = { ...data };
+  ['passkeyCount', 'telegramOn'].forEach(k => delete v[k]);
+  if (sec.staffTg.has(String(id))) v.telegramOn = true;
+  const pk = sec.passkeys.get(String(id)) || [];
+  if (pk.length) v.passkeyCount = pk.length;
+  return v;
+};
+const refreshUser = (id) => {
+  const r = userRec(id);
+  if (r) putRecord('pos_users', r.id, publicUser(r.id, r.data), 'server');
+};
+const tgSettings = () => {
+  const v = kv.get('pos_staff_tg')?.value || {};
+  const roles = Array.isArray(v.roles) ? v.roles : ['cashier', 'waiter', 'kitchen', 'warehouse', 'courier'];
+  return { enabled: v.enabled === true, roles, hours: Number(v.hours) || 12, strict: v.strict === true };
+};
+const authNext = (uid, data, mode, after) => {
+  const role = String(data.role || '').toLowerCase();
+  if (!after && ['login', 'approve'].includes(mode) && role === 'admin' && (sec.passkeys.get(uid) || []).length) return 'passkey';
+  if ((!after || after === 'passkey') && mode === 'login') {
+    const t = tgSettings();
+    if (t.enabled && t.roles.includes(role) && tgBot) {
+      if ((sec.tgPass.get(uid) || 0) > Date.now()) return null;
+      if (sec.staffTg.has(uid)) return 'telegram';
+      if (t.strict) return 'tg_unlinked';
+    }
+  }
+  return null;
+};
+const sendCode = (t) => {
+  const g = sec.staffTg.get(t.userId);
+  const code = String(Math.floor(Math.random() * 1000000)).padStart(6, '0');
+  Object.assign(t, { code, sentAt: Date.now(), tries: 0 });
+  sec.outbox.push({ id: sec.outbox.length + 1, chat_id: g.chat, kind: 'code', ref: t.userId, code, text: `🔐 Smena kodi: <b>${code}</b>`, sent: false });
+  secEvent('tg_code_sent', 'info', `${userRec(t.userId)?.data.name}: smena kodi Telegram'ga yuborildi`, {}, t.userId);
+  return { sent: true, to: g.name, resend_s: 60, expires_s: 600 };
+};
+const authTicket = (uid, data, mode, label, stage, ticket) => {
+  const name = data.name || '';
+  if (stage === 'tg_unlinked') return { ok: false, reason: 'tg_unlinked', user_id: uid, name };
+  const t = ticket || { id: randomUUID(), userId: uid, mode, label };
+  t.stage = stage;
+  t.tries = 0;
+  sec.tickets.set(t.id, t);
+  if (stage === 'passkey') {
+    t.challenge = randomBytes(32);
+    return { ok: false, reason: 'need_passkey', ticket: t.id, user_id: uid, name,
+      passkey: { challenge: b64u(t.challenge), credentials: (sec.passkeys.get(uid) || []).map(k => ({ id: k.id, rpId: k.rpId, label: k.label })), backup_left: 1, expires_s: 300 } };
+  }
+  return { ok: false, reason: 'need_tg_code', ticket: t.id, user_id: uid, name, telegram: sendCode(t) };
+};
+const authFinish = (uid, data, mode) => {
+  if (mode === 'login') { sec.staff = uid; sec.staffUntil = Date.now() + 12 * 3600000; }
+  sec.fails = 0;
+  return {
+    ok: true, user_id: uid, name: data.name || '', role: String(data.role || '').toLowerCase(),
+    verifier: { pinHash: data.pinHash, pinLength: data.pinLength || 6, pinSetAt: data.pinSetAt || 0, twoFactor: data.twoFactor || null,
+      twoFactorAt: data.twoFactorAt || 0, passkeys: sec.passkeys.get(uid) || [], tgUntil: sec.tgPass.get(uid) || 0 },
+    device: deviceState()
+  };
+};
+const failure = () => {
+  sec.fails += 1;
+  secEvent('auth_fail', 'info', 'Xato PIN yoki kod');
+  if (sec.fails >= 5) {
+    sec.lockedUntil = Date.now() + 30000;
+    secEvent('auth_locked', 'alert', `${sec.fails} marta xato PIN/kod: qurilma 30 soniya bloklandi`);
+  }
+  return { ok: false, reason: 'wrong', attempts_left: Math.max(0, 5 - sec.fails), wait_s: sec.lockedUntil > Date.now() ? 30 : 0 };
+};
+const verifyPasskey = (key, ans, challenge) => {
+  try {
+    const cd = Buffer.from(ans.clientDataJSON, 'base64url');
+    const ad = Buffer.from(ans.authenticatorData, 'base64url');
+    const c = JSON.parse(cd.toString('utf8'));
+    if (c.type !== 'webauthn.get' || c.challenge !== b64u(challenge)) return 'challenge';
+    if (!createHash('sha256').update(key.rpId).digest().equals(ad.subarray(0, 32))) return 'rp';
+    if ((ad[32] & 5) !== 5) return 'user_verification';
+    const jwk = key.alg === -7 ? { kty: 'EC', crv: 'P-256', x: key.x, y: key.y } : { kty: 'RSA', n: key.n, e: key.e };
+    const data = Buffer.concat([ad, createHash('sha256').update(cd).digest()]);
+    return cryptoVerify('sha256', data, createPublicKey({ key: jwk, format: 'jwk' }), Buffer.from(ans.signature, 'base64url')) ? null : 'signature';
+  } catch {
+    return 'bad_answer';
+  }
+};
+const discountCheck = (id, prev, data) => {
+  const cfg = kv.get('pos_discount_limits')?.value;
+  const amt = Math.round(Number(data.manualDiscount) || 0);
+  if (!cfg || cfg.enabled !== true || amt <= 0) return;
+  if (prev && Math.round(Number(prev.manualDiscount) || 0) === amt && JSON.stringify(prev.discountApprovedBy || null) === JSON.stringify(data.discountApprovedBy || null)) return;
+  const base = (Number(data.subTotal) || 0) + (Number(data.serviceFeeAmount) || 0);
+  const pct = base > 0 ? Math.round(amt * 10000 / base) / 100 : 100;
+  const who = data.discountApprovedBy?.id || data.discountBy?.id || sec.staff;
+  if (who && String(who) === ownerIdOf()) return;
+  const u = who ? userRec(who) : null;
+  const lim = cfg.roles?.[String(u?.data.role || '').toLowerCase()] || { percent: 0, sum: 0 };
+  if ((typeof lim.percent === 'number' && pct > lim.percent + 0.01) || (typeof lim.sum === 'number' && amt > lim.sum)) {
+    secEvent('discount_limit', 'alert', `Chegirma chegaradan oshdi: ${data.table || 'chek'}, -${amt.toLocaleString('ru-RU').replace(/\s/g, ' ')} so'm (${pct}%). ${u?.data.name || "noma'lum"}`,
+      { order_id: id, amount: amt, percent: pct });
+  }
+};
+Object.assign(rpc, {
+  pos_device_hello: () => deviceState(),
+  pos_push_records({ p_rows = [] }) {
+    const changed = [];
+    (Array.isArray(p_rows) ? p_rows : []).forEach(r => {
+      const k = `${r.collection}\u0000${r.id}`;
+      const prev = records.get(k);
+      let data = r.data || {};
+      if (r.collection === 'pos_users' && !r.deleted) {
+        const pub = publicUser(r.id, data);
+        if (JSON.stringify(pub) !== JSON.stringify(data)) changed.push({ collection: r.collection, id: r.id, data: pub });
+        data = pub;
+      }
+      if (r.collection === 'pos_orders' && !r.deleted) discountCheck(String(r.id), prev && !prev.deleted ? prev.data : null, data);
+      const ts = nowIso();
+      const row = { ...r, id: String(r.id), data, created_at: prev?.created_at || ts, updated_at: ts };
+      records.set(k, row);
+      broadcast({ type: 'record', ...row });
+    });
+    return { ok: p_rows.length, rejected: [], changed };
+  },
+  pos_push_kv({ p_rows = [] }) {
+    (Array.isArray(p_rows) ? p_rows : []).forEach(r => {
+      const row = { ...r, updated_at: nowIso() };
+      kv.set(r.key, row);
+      broadcast({ type: 'kv', ...row });
+    });
+    return { ok: p_rows.length, rejected: [] };
+  },
+  pos_pin_check({ p_pin, p_code = null, p_mode = 'login', p_group = null, p_code_kind = 'totp', p_label = null }) {
+    if (sec.lockedUntil > Date.now()) return { ok: false, reason: 'locked', wait_s: Math.ceil((sec.lockedUntil - Date.now()) / 1000) };
+    const pin = String(p_pin || '').replace(/\D/g, '');
+    const mgmt = (r) => ['admin', 'warehouse'].includes(String(r.data.role || '').toLowerCase());
+    const u = live('pos_users').find(r => (!p_group || (p_group === 'management') === mgmt(r)) && pinMatches(r.data.pinHash, pin));
+    if (!u) return failure();
+    if (u.data.twoFactor?.secret) {
+      if (!p_code) return { ok: false, reason: 'need_code', user_id: u.id, name: u.data.name };
+      if (p_code_kind !== 'totp' || !totpOk(u.data.twoFactor.secret, p_code)) return { ...failure(), reason: 'bad_code' };
+    }
+    sec.fails = 0;
+    const next = authNext(u.id, u.data, p_mode, null);
+    if (next) return authTicket(u.id, u.data, p_mode, p_label, next, null);
+    return authFinish(u.id, u.data, p_mode);
+  },
+  pos_auth_step({ p_ticket, p_kind, p_answer = null }) {
+    if (sec.lockedUntil > Date.now()) return { ok: false, reason: 'locked', wait_s: Math.ceil((sec.lockedUntil - Date.now()) / 1000) };
+    const t = sec.tickets.get(String(p_ticket));
+    const u = t && userRec(t.userId);
+    if (!t || !u || t.done) return { ok: false, reason: 'expired' };
+    const left = Math.max(0, 4 - t.tries);
+    const fail = (reason, detail) => {
+      t.tries += 1;
+      if (t.tries >= 5) t.done = true;
+      return { ...failure(), reason: left === 0 ? 'expired' : reason, detail, tries_left: left };
+    };
+    if (t.stage === 'telegram') {
+      if (p_kind === 'resend') {
+        if (Date.now() - t.sentAt < 60000) return { ok: false, reason: 'wait', resend_s: Math.ceil((60000 - (Date.now() - t.sentAt)) / 1000) };
+        return { ok: false, reason: 'need_tg_code', ticket: t.id, user_id: t.userId, name: u.data.name, telegram: sendCode(t) };
+      }
+      if (String(p_answer || '').replace(/\D/g, '') !== t.code) return fail('bad_code');
+      sec.tgPass.set(t.userId, Date.now() + tgSettings().hours * 3600000);
+    } else if (p_kind === 'backup') {
+      if (String(p_answer || '').replace(/\D/g, '') !== '1234512345') return fail('bad_code');
+      secEvent('passkey_backup', 'alert', `${u.data.name}: passkey o'rniga zaxira kod bilan kirildi`, {}, t.userId);
+    } else {
+      let ans = null;
+      try { ans = JSON.parse(String(p_answer || '')); } catch { ans = null; }
+      const key = (sec.passkeys.get(t.userId) || []).find(k => k.id === ans?.id);
+      const err = key ? verifyPasskey(key, ans, t.challenge) : 'unknown_key';
+      if (err) return fail('bad_passkey', err);
+      key.lastUsedAt = Date.now();
+    }
+    sec.fails = 0;
+    const next = authNext(t.userId, u.data, t.mode, t.stage);
+    if (next) return authTicket(t.userId, u.data, t.mode, t.label, next, t);
+    t.done = true;
+    return authFinish(t.userId, u.data, t.mode);
+  },
+  pos_staff_logout() { sec.staff = null; return { ok: true, device: deviceState() }; },
+  pos_pin_available: () => ({ ok: true, available: true }),
+  pos_device_list: () => ({ ok: true, devices: [] }),
+  pos_staff_tg_link({ p_user_id }) {
+    if (!tgBot) return { ok: false, reason: 'no_bot' };
+    const token = randomBytes(16).toString('hex');
+    sec.tgLinks.set(token, String(p_user_id));
+    return { ok: true, bot: tgBot, url: `https://t.me/${tgBot}?start=st_${token}`, expires_s: 900 };
+  },
+  pos_staff_tg_status({ p_user_id }) {
+    const g = sec.staffTg.get(String(p_user_id));
+    return { ok: true, linked: Boolean(g), tg_name: g?.name || null, linked_at: g?.at || null, bot: tgBot || null };
+  },
+  pos_staff_tg_unlink({ p_user_id }) {
+    if (!sec.staffTg.delete(String(p_user_id))) return { ok: false, reason: 'not_found' };
+    sec.tgPass.delete(String(p_user_id));
+    refreshUser(p_user_id);
+    secEvent('tg_unlinked', 'warn', `${userRec(p_user_id)?.data.name}: Telegram uzildi`);
+    return { ok: true };
+  },
+  pos_passkey_begin({ p_rp_id, p_label = '' }) {
+    const u = userRec(sec.staff);
+    if (!u || String(u.data.role).toLowerCase() !== 'admin') return { ok: false, reason: 'admin_only' };
+    const t = { id: randomUUID(), userId: u.id, stage: 'register', rpId: String(p_rp_id), label: String(p_label || ''), challenge: randomBytes(32) };
+    sec.tickets.set(t.id, t);
+    return { ok: true, ticket: t.id, challenge: b64u(t.challenge), rpId: t.rpId, userId: b64u(Buffer.from(`cafe-pos|${u.id}`)), name: u.data.name,
+      exclude: (sec.passkeys.get(u.id) || []).map(k => k.id) };
+  },
+  pos_passkey_finish({ p_ticket, p_cred = {} }) {
+    const t = sec.tickets.get(String(p_ticket));
+    if (!t || t.stage !== 'register' || t.done) return { ok: false, reason: 'expired' };
+    t.done = true;
+    const cd = JSON.parse(Buffer.from(String(p_cred.clientDataJSON || ''), 'base64url').toString('utf8') || '{}');
+    if (cd.type !== 'webauthn.create' || cd.challenge !== b64u(t.challenge)) return { ok: false, reason: 'challenge' };
+    const list = sec.passkeys.get(t.userId) || [];
+    const key = { id: p_cred.id, alg: p_cred.alg, rpId: t.rpId, label: t.label || 'Passkey', x: p_cred.x, y: p_cred.y, n: p_cred.n, e: p_cred.e, createdAt: Date.now(), lastUsedAt: null };
+    sec.passkeys.set(t.userId, [...list, key]);
+    refreshUser(t.userId);
+    secEvent('passkey_added', 'info', `${userRec(t.userId)?.data.name}: passkey qo'shildi (${key.label})`);
+    return { ok: true, passkeys: sec.passkeys.get(t.userId) };
+  },
+  pos_passkey_list: ({ p_user_id }) => ({ ok: true, passkeys: sec.passkeys.get(String(p_user_id)) || [] }),
+  pos_passkey_remove({ p_user_id, p_id }) {
+    const list = (sec.passkeys.get(String(p_user_id)) || []).filter(k => k.id !== p_id);
+    sec.passkeys.set(String(p_user_id), list);
+    refreshUser(p_user_id);
+    secEvent('passkey_removed', 'warn', `${userRec(p_user_id)?.data.name}: passkey o'chirildi`);
+    return { ok: true, passkeys: list };
+  },
+  pos_security_report({ p_from_ms = null, p_to_ms = null }) {
+    const u = userRec(sec.staff);
+    if (!u || String(u.id) !== ownerIdOf()) return { ok: false, reason: 'logs_right' };
+    return { ok: true, events: sec.events.filter(e => (!p_from_ms || e.at >= p_from_ms) && (!p_to_ms || e.at <= p_to_ms)) };
+  }
+});
+const linkStaffTelegram = (token, name) => {
+  const uid = sec.tgLinks.get(String(token || ''));
+  if (!uid) return { ok: false, reason: 'expired' };
+  sec.tgLinks.delete(String(token));
+  sec.staffTg.set(uid, { chat: 5000 + sec.staffTg.size, name: name || '@xodim', at: Date.now() });
+  refreshUser(uid);
+  secEvent('tg_linked', 'info', `${userRec(uid)?.data.name} Telegram'ga ulandi`, {}, uid);
+  return { ok: true, user_id: uid };
+};
+
 http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   if (req.method === 'OPTIONS') return send(res, 204, {});
@@ -561,11 +873,13 @@ http.createServer(async (req, res) => {
     return send(res, 200, { offline });
   }
   if (url.pathname === '/__state') {
-    return send(res, 200, { records: [...records.values()], kv: [...kv.values()], offline, kiosks: [...kiosks.values()].map(kioskState) });
+    return send(res, 200, { records: [...records.values()], kv: [...kv.values()], offline, kiosks: [...kiosks.values()].map(kioskState),
+      tgOutbox: sec.outbox, tgLinks: [...sec.tgLinks.keys()], events: sec.events });
   }
   if (url.pathname === '/__tg') {
     // Telegram bot taqlidi: bind - mijoz botda Start bosdi, confirm - "📱 Raqamimni yuborish" bosdi
     const b = (await readBody(req)) || {};
+    if (b.action === 'staff') return send(res, 200, linkStaffTelegram(b.token, b.name));
     const s = phoneSessions.get(String(b.token || ''));
     if (!s || s.expiresAt <= Date.now()) return send(res, 200, { ok: false, reason: 'expired' });
     if (b.action === 'bind') s.status = s.status === 'verified' ? s.status : 'bound';
@@ -576,13 +890,18 @@ http.createServer(async (req, res) => {
     return send(res, 200, { ok: true, status: s.status });
   }
   if (url.pathname === '/functions/v1/telegram-bot') {
+    if (url.searchParams.has('flush')) {
+      const pending = sec.outbox.filter(m => !m.sent);
+      pending.forEach(m => { m.sent = true; });
+      return send(res, 200, { ok: true, sent: pending.length, failed: 0 });
+    }
     if (!url.searchParams.has('setup')) return send(res, 404, { ok: false, message: 'Bu manzil Telegram bot uchun' });
     return send(res, 200, tgBot
       ? { ok: true, bot: tgBot, jwtOff: true, message: `✅ Bot ulandi: @${tgBot}. Mijoz telefoni Telegram orqali tasdiqlanadi.` }
       : { ok: false, error: 'no_token', message: "⛔ TELEGRAM_BOT_TOKEN siri qo'shilmagan: Edge Functions -> Secrets" });
   }
   if (url.pathname === '/__reset') {
-    records = new Map(); kv = new Map(); offline = false; slowMs = 0; phoneSessions = new Map(); phoneRefs.clear(); kiosks = new Map();
+    records = new Map(); kv = new Map(); offline = false; slowMs = 0; phoneSessions = new Map(); phoneRefs.clear(); kiosks = new Map(); resetSecurity();
     stats = { allFull: 0, allSince: 0 };
     return send(res, 200, { ok: true });
   }

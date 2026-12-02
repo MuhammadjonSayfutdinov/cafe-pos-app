@@ -1,6 +1,6 @@
 # PROGRESS — cafe-pos-app
 
-Oxirgi yangilanish: 2026-12-01
+Oxirgi yangilanish: 2026-12-02
 Joriy bosqich: **pilot**. 3-bosqich (Supabase) va 4-bosqichning asosiy funksiyalari `tortinchi-bosqich` branch'ida. Sozlash: `SUPABASE.md`.
 
 > Bu fayl Claude uchun yozilgan. Barcha kodni faqat Claude yozadi (Gemini ishlatilmaydi).
@@ -42,6 +42,29 @@ Ixtiyoriy tekshiruv: commit havolasini `.diff` bilan yuborsa, Claude faqat o'zga
 `https://github.com/MuhammadjonSayfutdinov/cafe-pos-app/commit/<hash>.diff`
 
 ## Joriy vazifa
+
+**Xavfsizlik poydevori qolgani (6-bosqich, 2-qadam, 2026-12-02):** bajarildi (kod `master` da). To'rt qism, server
+`supabase/security.sql` 10-bo'lim (yangi jadvallar: `pos_auth_tickets`, `pos_staff_tg*`, `pos_tg_outbox`,
+`pos_security_events`; `pos_pin_check` endi PIN/TOTP dan keyin keyingi bosqichni so'raydi - `pos_auth_step`).
+1) **✈️ Smena boshida Telegram kodi:** admin "🔐 Xodimlar kirishi va chegirma" da yoqadi (rollar, 4-24 soat, qat'iy rejim),
+xodimni kartasidagi "✈️ Telegram ulash" QR kodi bilan kafe botiga ulaydi (`/start st_<token>`). Kirishda kod Telegram'ga
+keladi (navbat `pos_tg_outbox`, Edge Function `?flush=1` yuboradi, qurilma turtadi), shu qurilmada smena davomida qayta
+so'ralmaydi; 5 xato - chipta yopiladi, qurilma bloklanadi; internetsiz - kod internet qaytganda so'raladi (kiritmasa - chiqadi).
+2) **🔑 Admin passkey (3-bosqich):** o'z kartasida qo'shadi (avval Authenticator), kirish va qurilma tasdig'ida
+PIN → kod → barmoq izi. Imzo SERVERDA tekshiriladi (PL/pgSQL: ES256 - P-256 egri chizig'i, RS256; ~10 ms), hisoblagich,
+sayt, UV; internetsiz - qurilmadagi ochiq kalit bilan (WebCrypto). Qurilma yo'q - zaxira kod (Egaga xabar).
+3) **🚨 Shubhali amallar:** server jurnali (xato PIN/blok, qurilmalar, ruxsatsiz urinish, chegirma chegarasi, Ega/xavfsizlik
+sozlamasi, boshqa xodimga PIN, 2-bosqichni o'chirish, xodim/jurnal/chek o'chirish), xavflilari darhol Egaga kafe boti orqali.
+Statistika → "🚨 Shubhali amallar" (server + cheklar: pre-chekdan keyin chegirma, tayyor taomni bekor qilish, pul qaytarish,
+kamomad + audit) → "📤 Telegramga yuborish"; smena yopilganda o'zi. 4) **🏷️ Chegirma chegarasi rol bo'yicha** (faqat Ega):
+kassir/admin foiz va so'm; oshsa chegarasi yetadigan rahbar tasdiqlaydi, chekka `discountBy`/`discountApprovedBy`, server
+tekshirib jurnalga yozadi (chekni rad etmaydi - internetsiz navbat). Tekshiruvlar: `npm run test:staff` (jami 20 to'plam,
+233), SQL `scripts/sql-test/staff-auth-test.sql` (118 ta, Node imzolari bilan; jami 378, ikki marta ishga tushirish ham),
+bot - `tests/telegram-bot.test.js`. Soxta server xavfsiz rejimi (`VITE_FAKE_SECURE=1`) bilan brauzerda: Telegram ulash va
+kod (xato/to'g'ri/qayta kirish), 2FA + passkey (virtual autentifikator) bilan kirish, zaxira kod, kassada 20% → rahbar
+tasdig'i, hisobot; 390 px, yorug'/tungi. **Foydalanuvchi qilishi kerak:** Supabase'da yangilangan `security.sql`, Edge Function
+`telegram-bot` ni yangi kod bilan qayta deploy, keyin sozlamada yoqish va xodimlarni ulash (SUPABASE.md, 10-bo'lim).
+Navbatdagi ish: foydalanuvchi tanlaydi (Click/Payme; 3-qadamning qolgani - Telegram'siz mijoz, push xabar).
 
 **Kiosk (6-bosqich, 4-qadam, 2026-12-01):** bajarildi (kod `master` da). Sahifa `<sayt>/?kiosk=1` - kafe ichidagi sensorli
 ekran (sichqoncha bilan ham). Oqim: **kutish ekrani** (kafe nomi, "Xush kelibsiz!", til tugmalari: o'zbek / rus / ingliz) →
@@ -214,6 +237,7 @@ Qator raqamlari 2026-10-26 holatiga ko'ra, kod o'zgargach siljiydi.
 | Mijoz telefoni - Telegram bot (6-bosqich, 3-qadam) | Mantiq: `src/qr/phoneVerify.ts` (tekshiruv: `npm run test:phone`), `src/qr/usePhoneVerification.js`. Ekran: `src/qr/PhoneVerifyModal.jsx`, `src/qr/PublicQrApp.jsx` (`baseCtx` -> `phoneCtx`), `CustomerQRView.jsx` (`customerPhone`, `onOpenPhone`), `QrRequestsPanel.jsx` (`req.customer`), `CustomerBotSection.jsx` (admin). API: `src/qr/qrApi.js` (`phone*`). Server: `supabase/phone.sql`, `supabase/qr.sql` (`qr_submit_order`), bot `supabase/functions/telegram-bot/index.ts` (`tsc -p supabase/functions`). Sinov: `scripts/sql-test/phone-test.sql`, `scripts/fake-sync-server.mjs` (`/__tg`) |
 | Chap menyu va yorug' rejim (6-bosqich, 1-qadam) | `src/components/AppSidebar.jsx` (`SidebarLayout`, `SidebarSection`, `SidebarSubItem`, `SidebarMenuButton`, `useSidebar`), `App.jsx` (`sidebarItems`, sarlavha), `AdminPanel.jsx`, `CashierMode.jsx` (menyudagi bo'limlar), `src/index.css` (yorug' rejim ranglari) |
 | Ega va huquqlar (B34-B40) | Mantiq: `src/utils/adminRights.ts`, `src/utils/pinRules.ts` (tekshiruv: `npm run test:access`). `App.jsx` (`requireAdminOverride`, `requireOwnerConfirm`, `handleChangePinRules`, menyu va ekranlar), `AdminUsersTab.jsx`, `AdminRightsModal.jsx`, `PinRulesPanel.jsx`, `ManagerOverrideModal.jsx`. PIN qoidasi kalitlari: `WaiterMode`, `CashierMode`, `KitchenMode`, `WarehouseStockTab`, `WarehouseHistoryTab`, `AdminSettingsTab` |
+| Xodim kirishi: Telegram kodi, passkey, shubhali amallar, chegirma chegarasi (6-bosqich, 2-qadam qolgani) | SQL: `supabase/security.sql` 10-bo'lim (`pos_auth_next`, `pos_auth_ticket`, `pos_auth_step`, `pos_auth_finish`, `pos_tg_send_code`, `pos_staff_tg_*`, `tg_staff_link`, `tg_outbox_*`, `pos_passkey_*`, `pos_p256_verify`, `pos_rsa_verify`, `pos_sec_event`, `pos_security_report`, `pos_check_order_discount`). Bot: `supabase/functions/telegram-bot/index.ts` (`st_` token, `?flush=1`). Mantiq: `src/sync/staffAuth.ts` (bosqichlar), `src/utils/webauthn.ts`, `staffSecurity.ts`, `discountLimits.ts`, `suspiciousReport.ts`, `src/sync/tgOutbox.ts`, `verifierCache.ts` (passkeys, tgUntil). Ekran: `LoginStepModal.jsx`, `LockScreen.jsx`, `AutoLockControl.jsx`, `DeviceApprovalScreen.jsx`, `App.jsx` (`requireAdminOverride` approverFilter, `serverStep`), `StaffSecurityControls.jsx`, `StaffSecuritySection.jsx`, `AdminUsersTab.jsx`, `CashierMode.jsx` (chegara), `StatsSuspiciousReport.jsx`, `ShiftPanel.jsx`. Sinov: `npm run test:staff`, `scripts/sql-test/staff-auth-test.sql`, `scripts/fake-sync-server.mjs` (`VITE_FAKE_SECURE=1`) |
 | Server xavfsizligi (6-bosqich, 2-qadam) | SQL: `supabase/security.sql` (sinov: `npm run test:sql`, `scripts/sql-test/`). Ilova: `src/sync/engine.js` (8-band: `deviceHello`, `applyDeviceState`, `purgeHidden`, `loadIncomplete`, `holdOps`/`retryHeld`), `src/sync/staffAuth.ts` (`verifyStaffPin`, `ensureServerLogin`, `serverLogout`, qurilmalar), `src/utils/verifierCache.ts`, `supabaseTransport.js` (`pushRecordsSecure`, `fetchSome`). Ekran: `DeviceApprovalScreen.jsx`, `AdminDevicesSection.jsx`, `ServerSessionHint.jsx`, `LockScreen.jsx`, `TwoFactorCodeModal.jsx` (`checkCode`), `ManagerOverrideModal.jsx`, `AutoLockControl.jsx`, `WaiterMode.jsx` (admin PIN), `AdminUsersTab.jsx`. Tekshiruv: `npm run test:security` |
 | 7 Oshxona oqimi (B19-B33) | Mantiq: `src/utils/kitchenFlow.ts` (tekshiruv: `npm run test:kitchen`). Ekran: `KitchenMode.jsx`, `KitchenRejectModal.jsx`, `KitchenNoticesPanel.jsx`. Ofitsiant: `WaiterMode.jsx` (`applyToCurrentOrder`, `handleSubmitOrder`, `handleMarkAsDelivered`, `handleConfirmSplit`), `WaiterCart.jsx`, `WaiterTableGrid.jsx`. Kassa: `CashierMode.jsx` (`handlePaymentSubmit`, `handleDeleteOrder`) |
 
@@ -412,9 +436,12 @@ Tartib: xavfsizlik yangi eshiklardan (mijoz ilovasi, kiosk) OLDIN.
    - [x] Admin: PIN + Authenticator (TOTP), 10 ta zaxira kod; kod kirishda, avto-qulfda va xavfli amalda
      (rahbar tasdig'i, ofitsiant ekranidagi admin tasdig'i) so'raladi. `src/utils/totp.ts`, `twoFactor.ts`,
      `TwoFactorCodeModal.jsx`, `TwoFactorSetupModal.jsx`; yoqish: Admin → Xodimlar va Parollar
-   - [ ] Xodim: PIN + smena boshida Telegram bot kodi (2 bosqich). Admin uchun 3-bosqich: passkey/barmoq izi
-   - [ ] Shubhali amallar hisoboti Telegramga, chegirma chegarasi rol bo'yicha (jurnalga endi faqat qo'shiladi:
-     o'zgartirish/o'chirish - faqat Ega, serverda)
+   - [x] Xodim: PIN + smena boshida Telegram bot kodi (2026-12-02): rollar, soat, qat'iy rejim; xodim "✈️ Telegram ulash"
+     QR kodi bilan kafe botiga ulanadi, kod `pos_tg_outbox` orqali, shu qurilmada smena davomida qayta so'ralmaydi.
+     Admin uchun 3-bosqich: passkey (barmoq izi) - imzo serverda (ES256/RS256), internetsiz qurilmada, zaxira kod
+   - [x] Shubhali amallar hisoboti Telegramga (2026-12-02): server jurnali `pos_security_events`, Statistika va smena
+     yopilganda Telegram, xavflisi darhol Egaga. Chegirma chegarasi rol bo'yicha (faqat Ega): kassada rahbar tasdig'i,
+     server tekshiradi va jurnalga yozadi (jurnalga faqat qo'shiladi: o'zgartirish/o'chirish - faqat Ega, serverda)
    - [x] Rasm yuklashni faqat adminga cheklash: ishonchli qurilmada "Taomlar" huquqli admin (`pos_storage_write_ok`)
 3. Mijoz ilovasi (mijoz eshigi)
    - [x] Telefonni tasdiqlash (1-qism, 2026-11-30): kafening o'z Telegram boti (bepul), "📱 Raqamimni yuborish" tugmasi
@@ -509,6 +536,10 @@ Ochiq savollar: kiosk qurilmasi (Windows tavsiya), videolardan skrinshot.
 | Qoralamalar | Faqat shu qurilmada (`pos_cart_drafts`, bulutga chiqmaydi, SQL kerak emas): yuborilmagan savatcha - shu planshetdagi ofitsiantning ishi. Faqat yuborilmagan porsiyalar saqlanadi (sentQty 0), tiklashda chekning ENG SO'NGGI holatiga qo'shiladi (`rebaseCart`), yopilgan chekning qator kaliti yangi chekka o'tmaydi. Kalit: ochiq chek id si, zaldagi bo'sh stol nomi yoki alohida (yangi olib ketish/yetkazish). Stoldan chiqqanda, "💾 Qoralama" da va ekran yopilganda (avto-qulf) avtomatik saqlanadi; yuborilganda o'chadi. 3 kun, 30 tagacha | qabul qilindi |
 | Promo-kod va kupon | `pos_promos` (har biri alohida yozuv, bulut orqali). Kupon - `kind: 'coupon'`, bir martalik, noyob kod `K-XXXX-XXXX` (0/O, 1/I/L yo'q). Chegirma faqat taomlarga (xizmat haqi va yetkazish narxiga emas); xizmat haqi chegirmadan oldingi summadan. Qo'lda chegirma bilan birga ishlamaydi (bitta chekka bitta chegirma), bonus bilan ishlaydi. Promo-kod admin tasdiqlagan, shuning uchun kassada PIN so'ralmaydi (PIN qoidasi faqat qo'lda chegirmaga). Chekka `promo: {id, code, kind, title, type, value, amount}` va `manualDiscount`; `discountAmount` = jami chegirma (hisobotlar o'zgarmadi). Ishlatilgan soni cheklardan hisoblanadi (ikki kassa bir vaqtda yozsa ham yo'qolmaydi) + `archivedUses` (cheklar tarixi tozalanganda o'tadi). Ikki kassa internetsiz bir kuponni bir vaqtda ishlatsa - ikkalasi o'tadi (admin ro'yxatida ko'rinadi). Yozish - "Tizim sozlamalari" huquqi, ko'rish - kassir va "Kassa"/"Tizim sozlamalari" huquqli admin | qabul qilindi |
 | TypeScript | Bosqichma-bosqich: `allowJs`, faqat `.ts` fayllar strict tekshiriladi. Yangi util/modul `.ts` da. Komponentlar keyinroq (`@types/react` kerak bo'ladi) | qabul qilindi |
+| Xodimga smena kodi (Telegram) | Kafening o'sha boti (mijoz telefoni uchun, Edge Function `telegram-bot`, token faqat sirda): xodim admin ekranidagi QR bilan `/start st_<token>` (bir martalik, 15 daqiqa, xeshi serverda) - `pos_staff_tg`. Kodni server yaratadi va navbatga yozadi (`pos_tg_outbox`), SQL HTTP chaqira olmaydi, shuning uchun Edge Function `?flush=1` yuboradi: kod so'ralganda va `pos_device_hello` navbat borligini aytganda qurilma turtadi (begona chaqirsa ham faqat navbat bo'shaydi). Kod 6 raqam, 10 daqiqa, 5 xato - chipta yopiladi (+ qurilma bloki), 15 daqiqada 5 ta kod. Kod kiritilgach `pos_staff_tg_pass` (shu qurilma + xodim, N soat): "smena boshida". Faqat `login` (rahbar tasdig'ida emas). Server buni o'zi talab qiladi (xodimning server sessiyasi kodsiz ochilmaydi); qurilma internetsiz kiritadi, kodni internet qaytganda so'raydi, kiritilmasa xodim chiqariladi. Bot ulanmagan bo'lsa kod so'ralmaydi. Ulanmagan xodim: odatiy - kodsiz, "qat'iy" - kira olmaydi | qabul qilindi |
+| Admin passkey (3-bosqich) | WebAuthn, platforma autentifikatori (barmoq izi/yuz/qurilma PIN'i, UV majburiy), ES256 va RS256. Imzo serverda: PL/pgSQL `numeric` bilan P-256 (Yakobi koordinatalari, Shamir usuli) va RSA - pgcrypto ECDSA qilmaydi, Edge Function qo'shilmasin (foydalanuvchiga ortiqcha ish) deb. Sinov - Node imzolari (`staff-auth-vectors.mjs`). Ochiq kalitni qurilma attestationObject (CBOR) dan oladi, server uni authenticatorData ichida borligini tekshiradi (attestatsiya 'none'). Faqat Authenticator yoqilgan admin qo'shadi: passkey qurilmasi yo'qolsa - zaxira kod (Egaga xabar). `login` va `approve` da (har safar), `verify` (rahbar tasdig'i) da emas. Kalit domenga bog'liq (https, IP emas). Internetsiz: ochiq kalitlar qurilma keshida (`cafe_pin_cache`), imzo WebCrypto bilan | qabul qilindi |
+| Shubhali amallar | Server o'zi yozadi (`pos_security_events`, 120 kun, o'zgartirib bo'lmaydi): xato PIN/kod (har biri, hisobotda qurilma bo'yicha yig'iladi), blok, yangi/bloklangan qurilma, kirgan xodimning rad etilgan yozuvi (kirmagan - internetsiz navbat, yozilmaydi), chegirma chegarasi, Ega va xavfsizlik sozlamasi, boshqa xodimga PIN, 2-bosqichni o'chirish, xodim/jurnal/chek o'chirish, passkey, Telegram ulash. 'alert' - darhol Egaga va "Jurnal" huquqli adminga kafe boti orqali (10 daqiqada bir tur bir marta). Hisobot qurilmada: server + cheklar + smenalar + shu qurilma audit jurnali (server ham yozadiganlari takrorlanmaydi); Telegram - "Telegram xabarnomasi" boti (smena yopilganda, Z-hisobotdan keyin, faqat xavfli/e'tibor bo'lsa) | qabul qilindi |
+| Chegirma chegarasi | KV `pos_discount_limits`, faqat Ega (admin o'z chegarasini ko'tara olmasin). Faqat qo'lda chegirma (promo-kodni admin tasdiqlagan), chek summasidan (taomlar + xizmat haqi), foiz va so'm. Ega cheklovsiz, ro'yxatda yo'q rol - chegirma bera olmaydi. Oshsa - `requireAdminOverride` (force, approverFilter: chegarasi yetadigan rahbar). Server chekni rad etmaydi (ish jarayoni, internetsiz navbat), `discountBy`/`discountApprovedBy` bo'yicha tekshirib jurnalga va Egaga yozadi. Sozlama o'chiq - avvalgidek ("katta chegirma" PIN qoidasi alohida qoladi) | qabul qilindi |
 | Autosync / GitDoc | O'chirilgan: ish jarayonida avtomatik commit va push qilib, `git am` ni buzdi | qabul qilindi |
 
 ## Commit jurnali
@@ -553,6 +584,7 @@ Ochiq savollar: kiosk qurilmasi (Windows tavsiya), videolardan skrinshot.
 | 34 | Mijoz telefonini Telegram bot orqali tasdiqlash: Edge Function, phone.sql (6-bosqich, 3-qadam, 1-qism) | "6: mijoz telefonini Telegram bot orqali tasdiqlash..." commiti | [x] |
 | 35 | Mijoz ilovasi: bosh sahifa, taom, savat, buyurtma holati, profil va bonus, tarix, stol bron, joylashuv (6-bosqich, 3-qadam, 2-qism) | "6: mijoz ilovasi..." commiti | [x] |
 | 36 | Kiosk: kutish ekrani, til, menyu, savat, to'lov, raqamli chek, 60+15 s, uch uslub, "Kiosklar", "Kassada to'layman" (6-bosqich, 4-qadam) | "6: kiosk..." commiti | [x] |
+| 37 | Xodimga smena boshida Telegram kodi, admin passkey, shubhali amallar hisoboti, chegirma chegarasi rol bo'yicha (6-bosqich, 2-qadam) | "6: xodimga Telegram kodi, admin passkey..." commiti | [x] |
 
 ## Yangi chatning birinchi xabari
 

@@ -13,7 +13,7 @@ import {
   pruneVerifiers, refreshFromOwnWrite, rememberVerifier, seedFromUsers, touchVerifier
 } from '../src/utils/verifierCache';
 import { getRequiredPinLength, minKeptPinLength } from '../src/constants/roles';
-import { verifyStaffPin } from '../src/sync/staffAuth';
+import { extraLoginSteps, stepFromServer, verifyStaffPin } from '../src/sync/staffAuth';
 
 const NOW = 1_800_000_000_000;
 
@@ -192,5 +192,50 @@ describe('PIN tekshiruvi (server ulanmagan)', () => {
   it("qurilmada yo'q, server ulanmagan - noto'g'ri", async () => {
     const r = await verifyStaffPin({ users, pin: '999999', mode: 'verify' });
     expect(r).toMatchObject({ ok: false, reason: 'wrong' });
+  });
+});
+
+describe('kirish bosqichlari: passkey va Telegram kodi (security.sql 10-bo\'lim)', () => {
+  it("keshda passkey ochiq kalitlari va smena muddati (tgUntil) saqlanadi", () => {
+    const hashed = withPin({ id: 7, name: 'Bek', role: 'admin' }, '135790');
+    const cache = rememberVerifier({}, 7, {
+      pinHash: hashed.pinHash, pinLength: 6, pinSetAt: hashed.pinSetAt, twoFactor: null, twoFactorAt: 0,
+      passkeys: [{ id: 'k1', alg: -7, rpId: 'kafe.uz', x: 'x', y: 'y' }, 'buzuq'], tgUntil: NOW + 5000
+    }, NOW);
+    expect(cache['7'].passkeys).toEqual([{ id: 'k1', alg: -7, rpId: 'kafe.uz', x: 'x', y: 'y' }]);
+    expect(cache['7'].tgUntil).toBe(NOW + 5000);
+  });
+
+  it('server javobidan keyingi bosqich', () => {
+    expect(stepFromServer({ ok: false, reason: 'need_passkey', ticket: 't1', user_id: '1', name: 'Admin',
+      passkey: { challenge: 'abc', credentials: [{ id: 'k1', rpId: 'kafe.uz' }, { id: 5 }], backup_left: 3 } }))
+      .toEqual({ kind: 'passkey', ticket: 't1', userId: '1', name: 'Admin',
+        passkey: { challenge: 'abc', credentials: [{ id: 'k1', rpId: 'kafe.uz', label: undefined }], backupLeft: 3 } });
+    expect(stepFromServer({ ok: false, reason: 'need_tg_code', ticket: 't2', user_id: 3, name: 'Ali',
+      telegram: { sent: true, to: '@ali', resend_s: 60 } }))
+      .toMatchObject({ kind: 'telegram', ticket: 't2', userId: '3', telegram: { sent: true, to: '@ali', resendS: 60 } });
+    expect(stepFromServer({ ok: false, reason: 'wrong' })).toBeNull();
+    expect(stepFromServer({ ok: false, reason: 'need_passkey' })).toBeNull();
+  });
+
+  it("internetsiz: Telegram kodi keyin so'raladi, passkey keshsiz - kirib bo'lmaydi", async () => {
+    const store = new Map();
+    globalThis.window = { localStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) } };
+    try {
+      store.set('pos_staff_tg', JSON.stringify({ enabled: true, roles: ['waiter'] }));
+      const users = [
+        withPin({ id: 3, name: 'Ali', role: 'waiter', telegramOn: true }, '246810'),
+        withPin({ id: 1, name: 'Admin', role: 'admin', passkeyCount: 1 }, '123456')
+      ];
+      const ali = await verifyStaffPin({ users, pin: '246810', mode: 'login' });
+      expect(ali).toMatchObject({ ok: true, source: 'local', telegramDeferred: true });
+      // Rahbar tasdig'ida (verify) bosqichlar yo'q
+      expect(await verifyStaffPin({ users, pin: '246810', mode: 'verify' })).toMatchObject({ ok: true, telegramDeferred: false });
+      const admin = await verifyStaffPin({ users, pin: '123456', mode: 'login' });
+      expect(admin).toMatchObject({ ok: false, reason: 'offline' });
+      expect(extraLoginSteps(users[0])).toEqual({ passkey: false, telegram: true });
+    } finally {
+      delete globalThis.window;
+    }
   });
 });

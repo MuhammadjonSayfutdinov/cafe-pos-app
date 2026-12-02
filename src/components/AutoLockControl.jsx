@@ -3,10 +3,11 @@ import { createPortal } from 'react-dom';
 import { getPinLockRemainingMs, registerPinFailure, resetPinGuard } from '../utils/pinGuard';
 import { setUpdateScreenLocked } from '../pwa/update';
 import { checkPin, findUserByPin, pinLengthOf } from '../utils/pinHash';
-import { verifyStaffPin } from '../sync/staffAuth';
+import { extraLoginSteps, verifyStaffPin } from '../sync/staffAuth';
 import { getRequiredPinLength } from '../constants/roles';
 import { hasTwoFactor } from '../utils/twoFactor';
 import TwoFactorCodeModal from './TwoFactorCodeModal';
+import LoginStepModal from './LoginStepModal';
 
 // =========================================================
 // VAQT VARIANTLARI (TELEFON VA KOMPYUTER SOZLAMALARIDEK)
@@ -84,6 +85,8 @@ export default function AutoLockControl({
   const [pinError, setPinError] = useState('');
   // PIN to'g'ri, ikki bosqichli kirish yoqilgan: { user, isSwitch } - telefondagi kod kutilmoqda
   const [twoFactorUnlock, setTwoFactorUnlock] = useState(null);
+  // Boshqa xodim kirsa: passkey (admin) yoki smena boshidagi Telegram kodi (src/components/LoginStepModal.jsx)
+  const [stepUnlock, setStepUnlock] = useState(null);
   const [liveClock, setLiveClock] = useState(() => new Date());
 
   const [menuPos, setMenuPos] = useState(null);
@@ -267,6 +270,7 @@ export default function AutoLockControl({
   // auth: boshqa xodim kirdi - server sessiyasi uchun (App -> handleLogin, src/sync/staffAuth.ts)
   const finishUnlock = useCallback((user, isSwitch, auth) => {
     setTwoFactorUnlock(null);
+    setStepUnlock(null);
     setIsScreenLocked(false);
     setPinInput('');
     setPinError('');
@@ -317,7 +321,9 @@ export default function AutoLockControl({
     // 2. Agar boshqa xodim kelib o'z PIN-kodini tersa
     const matchedOtherUser = findUserByPin(allUsers, cleanPin);
 
-    if (matchedOtherUser) {
+    // Boshqa xodimga passkey yoki Telegram kodi kerak bo'lsa - 3-yo'l (server bosqichlarni so'raydi)
+    const extra = matchedOtherUser ? extraLoginSteps(matchedOtherUser) : null;
+    if (matchedOtherUser && !extra?.passkey && !extra?.telegram) {
       resetPinGuard('autolock');
       setPinInput('');
       setPinError('');
@@ -337,9 +343,13 @@ export default function AutoLockControl({
       setPinInput('');
       setPinError('');
       const isSwitch = !currentUser || String(remote.user.id) !== String(currentUser.id);
-      const auth = { pin: cleanPin, group: null, serverVerified: true };
+      const auth = { pin: cleanPin, group: null, serverVerified: remote.source === 'server' };
       if (remote.needCode) {
-        setTwoFactorUnlock({ user: remote.user, isSwitch, auth, checkCode: remote.checkCode });
+        setTwoFactorUnlock({ user: remote.user, isSwitch, auth, checkCode: remote.checkCode, localPasskeys: remote.localPasskeys });
+        return;
+      }
+      if (remote.step || remote.localPasskeys) {
+        setStepUnlock({ user: remote.user, isSwitch, auth, step: remote.step || null, localPasskeys: remote.localPasskeys || null });
         return;
       }
       finishUnlock(remote.user, isSwitch, auth);
@@ -624,12 +634,33 @@ export default function AutoLockControl({
           user={twoFactorUnlock.user}
           title="🔒 Qulfni ochish: 2-bosqich"
           checkCode={twoFactorUnlock.checkCode}
-          onVerified={(user, codeInfo) => finishUnlock(user, twoFactorUnlock.isSwitch, twoFactorUnlock.auth
-            ? { ...twoFactorUnlock.auth, code: codeInfo?.code || null, codeKind: codeInfo?.kind || 'totp',
-              serverVerified: Boolean(twoFactorUnlock.auth.serverVerified || twoFactorUnlock.checkCode) }
-            : undefined)}
+          onVerified={(user, codeInfo) => {
+            const auth = twoFactorUnlock.auth
+              ? { ...twoFactorUnlock.auth, code: codeInfo?.code || null, codeKind: codeInfo?.kind || 'totp',
+                serverVerified: Boolean(twoFactorUnlock.auth.serverVerified || twoFactorUnlock.checkCode) }
+              : undefined;
+            if (codeInfo?.step || twoFactorUnlock.localPasskeys) {
+              setTwoFactorUnlock(null);
+              setStepUnlock({ user, isSwitch: twoFactorUnlock.isSwitch, auth, step: codeInfo?.step || null, localPasskeys: twoFactorUnlock.localPasskeys || null });
+              return;
+            }
+            finishUnlock(user, twoFactorUnlock.isSwitch, auth);
+          }}
           onCancel={() => setTwoFactorUnlock(null)}
           onAudit={onAudit}
+        />
+      )}
+
+      {isScreenLocked && stepUnlock && (
+        <LoginStepModal
+          step={stepUnlock.step}
+          localPasskeys={stepUnlock.localPasskeys}
+          userName={stepUnlock.user?.name}
+          title={stepUnlock.step?.kind === 'telegram' ? '✈️ Smena kodi (Telegram)' : '🔒 Qulfni ochish: passkey'}
+          onDone={({ serverVerified }) => finishUnlock(stepUnlock.user, stepUnlock.isSwitch, stepUnlock.auth
+            ? { ...stepUnlock.auth, serverVerified: Boolean(serverVerified || stepUnlock.auth.serverVerified) }
+            : undefined)}
+          onCancel={() => setStepUnlock(null)}
         />
       )}
     </>

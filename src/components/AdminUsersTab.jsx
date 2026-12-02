@@ -7,6 +7,7 @@ import { BACKUP_CODE_COUNT, backupCodesLeft, disableTwoFactor, hasTwoFactor, wit
 import { isPinFreeOnServer } from '../sync/staffAuth';
 import TwoFactorSetupModal from './TwoFactorSetupModal';
 import TwoFactorCodeModal from './TwoFactorCodeModal';
+import { PasskeyControl, StaffTelegramControl } from './StaffSecurityControls';
 import AdminRightsModal, { AdminRightsEditor } from './AdminRightsModal';
 import {
   ALL_RIGHTS, canAddAdmins, canManageUser, clampRights, countRights, defaultAdminRights,
@@ -970,6 +971,10 @@ export default function AdminUsersTab({
                         )}
                       </div>
                     )}
+
+                    {/* 3-bosqich (admin passkey'i) va smena boshidagi Telegram kodi (security.sql 10-bo'lim) */}
+                    <PasskeyControl user={user} canManage={canManageCard} isSelf={isCurrentUser} cafeName={cafeName} addAuditLog={addAuditLog} />
+                    <StaffTelegramControl user={user} canManage={canManageCard} isSelf={isCurrentUser} addAuditLog={addAuditLog} />
 
                     {/* Ofitsiant uchun savdoni ko'rish ruxsati tugmasi */}
                     {user.role === 'waiter' && (

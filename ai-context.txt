@@ -1,4 +1,4 @@
-# CAFE POS APP — AI KONTEKST (yangilangan: 2026-12-01)
+# CAFE POS APP — AI KONTEKST (yangilangan: 2026-12-02)
 
 Bu fayl AI agentlar (Gemini, Claude, Cline va boshqalar) uchun loyihaning yagona
 haqiqat manbai. Har bir vazifadan oldin shu faylni va PROGRESS.md ni o'qing.
@@ -147,6 +147,25 @@ haqiqatan ishlaydi (PROGRESS.md, 3-bosqich).
     keepInKitchenOnPayment(order, now) orqali oshxonaga o'tkazadi. Xodim ekranida belgi - src/utils/kioskOrder.ts.
     Admin - KioskSection.jsx (staffAuth: listKiosks, pairKiosk, updateKiosk). Tekshiruv: npm run test:kiosk,
     SQL - scripts/sql-test/kiosk-test.sql. Fake server: scripts/fake-sync-server.mjs (kiosk_*, pos_kiosk_*).
+12o. Kirish bosqichlari va shubhali amallar (security.sql 10-bo'lim, 6-bosqich 2-qadam). pos_pin_check PIN (+TOTP) dan keyin
+    pos_auth_next ga qaraydi: admin passkey'i (login/approve) va xodimga smena boshida Telegram kodi (login, KV pos_staff_tg).
+    Kerak bo'lsa server chipta qaytaradi (need_passkey / need_tg_code, ticket), qurilma pos_auth_step bilan davom etadi.
+    Qurilma tomoni: src/sync/staffAuth.ts (stepFromServer, continueAuthStep, extraLoginSteps, signPasskeyStep,
+    checkPasskeyLocally - internetsiz), oyna - LoginStepModal.jsx (LockScreen, AutoLockControl, DeviceApprovalScreen, App
+    deferred). Yangi joyda xodim KIRISHI (login) bo'lsa verifyStaffPin natijasidagi step / localPasskeys / telegramDeferred ni
+    LoginStepModal ga bering; TwoFactorCodeModal onVerified(user, { step }) ham bosqich qaytaradi. Rahbar tasdig'ida (verify)
+    bosqich yo'q. Passkey: src/utils/webauthn.ts (CBOR, COSE, imzo; ES256 va RS256), imzo SERVERDA (pos_p256_verify,
+    pos_rsa_verify - numeric). Telegram xabarini faqat server yozadi (pos_tg_outbox), Edge Function ?flush=1 yuboradi
+    (src/sync/tgOutbox.ts turtadi). Bot tokenini qurilmaga bermang. Xodim yozuvidagi server belgilari: telegramOn,
+    passkeyCount (pos_public_user; qurilma yoza olmaydi). Qoida: src/utils/staffSecurity.ts (telegramNeeded, passkeyNeeded).
+    Shubhali amallar: server jurnali pos_security_events (pos_sec_event; 'alert' - Egaga Telegram), hisobot
+    pos_security_report (Ega / "Jurnal" huquqi), qurilmada src/utils/suspiciousReport.ts (server + cheklar + smena + audit),
+    StatsSuspiciousReport.jsx, smena yopilganda ShiftPanel. Yangi xavfli amal qo'shsangiz: serverda pos_sec_event, qurilmada
+    suspiciousReport.ts (SERVER_KIND yoki AUDIT_RULES) ga qo'shing. Chegirma chegarasi: src/utils/discountLimits.ts
+    (KV pos_discount_limits - FAQAT Ega yozadi; o'qish useStoredValue, useSticky emas - boshqa xodim bo'sh qiymat yubormasin),
+    kassada oshsa requireAdminOverride([{ key: 'discountLimit', force: true, text }], fn, undefined, { approverFilter }),
+    chekka discountBy va discountApprovedBy yoziladi (server pos_check_order_discount shu bo'yicha tekshiradi, rad etmaydi -
+    jurnalga yozadi). Tekshiruv: npm run test:staff, SQL - scripts/sql-test/staff-auth-test.sql (+ staff-auth-vectors.mjs).
 12i. Tekshiruvlar: Vitest (vitest.config.js), fayllar tests/*.test.js, mantiq modullarini import qiladi
     (src/utils, src/sync, src/qr; brauzer kerak emas). Yangi util/mantiq yozsangiz tekshiruv qo'shing.
     Ishga tushirish: npm test (hammasi), npm run test:watch, npm run test:kitchen va h.k.
@@ -187,6 +206,13 @@ Avtorizatsiya va umumiy:
   AdminPromoTab               Boshqaruv -> "🎟️ Promo-kodlar": promo-kod va kuponlar (utils/promo.ts)
   tests/access.test.js        Ega, huquqlar, PIN qoidalari tekshiruvi (npm run test:access)
   TwoFactorCodeModal          PIN'dan keyin Authenticator kodi yoki zaxira kod (ikkinchi bosqich)
+  LoginStepModal              Keyingi bosqich: admin passkey'i (barmoq izi) yoki xodimga smena boshida Telegram kodi
+  StaffSecurityControls       Xodim kartasida "✈️ Telegram ulash" (QR) va admin "🔑 Passkey" (qo'shish, o'chirish)
+  StaffSecuritySection        Tizim sozlamalari: "🔐 Xodimlar kirishi va chegirma" (Telegram kodi, chegirma chegarasi - Ega)
+  utils/webauthn.ts, staffSecurity.ts, discountLimits.ts   passkey (CBOR, imzo), kirish qoidalari, chegirma chegarasi
+  sync/tgOutbox.ts            Edge Function'ni turtish (?flush=1): navbatdagi Telegram xabarlari
+  hooks/useStoredValue.js     faqat o'qish (useSticky kabi, lekin standart qiymatni bulutga yubormaydi)
+  StatsSuspiciousReport       Statistika: "🚨 Shubhali amallar" (utils/suspiciousReport.ts), Telegramga
   TwoFactorSetupModal         Ikki bosqichli kirishni yoqish: QR, tasdiq, 10 ta zaxira kod
   utils/totp.ts, twoFactor.ts TOTP (SHA-1, HMAC, base32) va xodim darajasidagi yordamchilar
   AutoLockControl (487)       Avto-qulf
@@ -308,6 +334,10 @@ pos_bookings      mijoz ilovasidan stol bronlari (to'plam, bulut; supabase/app.s
                   handledAt, cancelledBy ('customer'|'staff') } (src/utils/bookings.ts)
 pos_app_settings  mijoz ilovasi: { orders, bookings, radiusKm, bookingDays, maxGuests, prepMinutes } (src/app/appSettings.ts)
 pos_cafe_info     kafe ma'lumoti ilova uchun: { address, landmark, phone, about, hoursFrom, hoursTo, lat, lng }
+pos_staff_tg      smena boshida Telegram kodi: { enabled, roles ['cashier','waiter',...], hours (1-24, 12), strict } (staffSecurity.ts).
+                  Yozish - "Tizim sozlamalari". Xodimni botga ulash va kod - serverda (security.sql 10-bo'lim)
+pos_discount_limits chegirma chegarasi: { enabled, roles: { cashier: { percent, sum }, admin: { percent, sum } } } (null - cheklovsiz).
+                  Yozish - FAQAT Ega (discountLimits.ts; o'qish useStoredValue)
 pos_kiosk_settings kiosk: { kitchen ('after_payment' | 'immediate'), idleSec (30-300, 60), warnSec (5-60, 15), langs ['uz','ru','en'],
                   askPlace, welcome } (src/kiosk/kioskLogic.ts; server kiosk_settings). Yozish - "Tizim sozlamalari"
 Kioskda (sinxronlanmaydi): kiosk_token - maxfiy kalit (64 hex), kiosk_menu_cache - oxirgi menyu.
@@ -351,6 +381,8 @@ pos_orders (buyurtma):
     (oshxona ko'rmaydi; to'lovda kitchenHold false, kitchenOpen, kitchenReleasedAt). "Darhol" sozlamasida kitchenHold yo'q.
   QR/ilova so'rovidan (App.handleQrRequest): qrCustomer { name, phoneMasked, ref } - tasdiqlangan mijoz (kassa bonusni
     shu mijozga yozadi: app_customer_phone), appOrder { requestId, pickupAsap, pickupAt, pickupTime, note } - ilova buyurtmasi.
+  Chegirma chegarasi (to'lovda, qo'lda chegirma bo'lsa): discountBy { id, name, role } - bergan kassir,
+    discountApprovedBy { id, name } - chegaradan oshganini tasdiqlagan rahbar (server pos_check_order_discount tekshiradi).
   Promo-kod (to'lovda): promo { id, code, kind, title, type, value, amount }, manualDiscount (qo'lda chegirma);
     discountAmount = jami chegirma (promo + qo'lda), hisobotlar shuni o'qiydi.
   Olib ketish: table har doim 'Olib ketish' (TAKEAWAY_TABLE), takeawayNo - kunlik raqam ("Olib ketish #3",
@@ -376,6 +408,8 @@ pos_users (xodim): { id, name, title?, role, pin, canSeeSales? }
   twoFactor?: { type: 'totp', secret (base32), enabledAt, backupCodes: ["b1$tuz$xesh"] }
   (ikki bosqichli kirish; src/utils/twoFactor.ts). Shu qurilmada oxirgi ishlatilgan kod
   qadami: localStorage pos_2fa_last_step (bulutga chiqmaydi).
+  Server belgilari (security.sql, qurilma yozmaydi): telegramOn - kafe botiga ulangan (smena kodi), passkeyCount - admin
+  passkey'lari soni (3-bosqich). Ochiq kalitlar va smena muddati (tgUntil) faqat qurilma keshida (cafe_pin_cache).
   Admin uchun: adminRights?: { stats, warehouse, waiter, cashier, kitchen, courier, menu, categories, staff,
   logs, settings, approve, pinRules, addAdmins } (boolean), appointedBy?: tayinlagan admin id si.
   Yozilmagan (eski) admin: barcha bo'limlar + approve. Ega uchun bu maydonlar hisobga olinmaydi (hammasi bor).
@@ -421,6 +455,10 @@ pos_calls: [{ id, table, time, createdAt, source?: 'qr', keyOk? }]
 - Mijoz ilovasi (?app=1): olib ketish buyurtmasi va stol bron - faqat Telegram orqali tasdiqlangan raqam bilan va
   admin yoqqan bo'lsa (pos_app_settings); har birini xodim tasdiqlaydi. Ish vaqtidan tashqari buyurtma yo'q,
   ixtiyoriy masofa cheklovi (radiusKm). To'lov kassada; bonus kassada shu mijozga yoziladi (qrCustomer.ref).
+- Xodim kirishi (security.sql 10-bo'lim): admin yoqsa, rollar bo'yicha smena boshida Telegram kodi (shu qurilmada N soat
+  qayta so'ralmaydi; internetsiz - internet qaytganda). Admin passkey qo'shgan bo'lsa: kirish va qurilma tasdig'ida
+  PIN + Authenticator + barmoq izi (yo'q bo'lsa - zaxira kod, Egaga xabar). Chegirma chegarasi rol bo'yicha (Ega belgilaydi):
+  oshsa chegarasi yetadigan rahbar yoki Ega tasdiqlaydi. Shubhali amallar - Statistika va Telegram (smena yopilganda).
 - Kiosk (?kiosk=1): admin kod bilan ulamaguncha ishlamaydi, faqat menyu va yangi buyurtma. Buyurtma xodim tasdig'isiz
   "Olib ketish #N" bo'lib kassaga tushadi; "Kassada to'layman" - standart oshxonaga to'lovdan keyin (admin "Darhol" qila
   oladi). Mijoz 60 s harakatsiz - "Hali shu yerdamisiz?", yana 15 s - ekran tozalanadi.

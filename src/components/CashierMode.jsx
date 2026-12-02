@@ -19,6 +19,10 @@ import { cancelWholeOrder, isKitchenHeld, keepInKitchenOnPayment, kitchenSummary
 import { applyRefund, refundExpense, restockLinesOf } from '../utils/refunds';
 import CashierRefundsPanel from './CashierRefundsPanel';
 import { SidebarSection, SidebarSubItem, useSidebar } from './AppSidebar';
+import useStoredValue from '../hooks/useStoredValue';
+import {
+  DISCOUNT_LIMITS_KEY, checkDiscount, discountByRecord, discountLimitFor, limitText, normalizeDiscountLimits, withinLimit
+} from '../utils/discountLimits';
 
 // ==========================================
 // 1. STANDART DOIMIY MIJOZLAR VA VIP DARAJALAR
@@ -95,8 +99,14 @@ export default function CashierMode({
   onPrintReceipt,
   setReceiptToPrint,
   requireAdminOverride,
-  addAuditLog
+  addAuditLog,
+  // Ega: chegirma chegarasi unga qo'llanmaydi (src/utils/discountLimits.ts)
+  ownerId = null
 }) {
+  // Chegirma chegarasi rol bo'yicha (faqat o'qiladi: sozlamani faqat Ega yozadi)
+  const discountLimitsRaw = useStoredValue(DISCOUNT_LIMITS_KEY);
+  const discountLimits = useMemo(() => normalizeDiscountLimits(discountLimitsRaw), [discountLimitsRaw]);
+
   // ==========================================
   // 1. ZAXIRA XOTIRA (FALLBACK SYNC)
   // ==========================================
@@ -361,6 +371,17 @@ export default function CashierMode({
     };
   }, [selectedOrder, serviceFee, discountType, discountValue, matchedCustomer, useBonusAmount, paymentMethod, customerPhone,
     appliedPromoId, promos, safeOrders]);
+
+  // Chegirma chegarasi haqida qisqa yozuv (chegirma maydoni ostida)
+  const discountLimitInfo = useMemo(() => {
+    if (!discountLimits.enabled) return null;
+    const limit = discountLimitFor(currentUser, ownerId, discountLimits);
+    if (!limit) return { text: '👑 Ega: chegirma cheklovsiz', over: false };
+    const check = checkDiscount(currentUser, ownerId, discountLimits, totals.manualDiscount, totals.subTotal + totals.serviceFeeAmount);
+    return check.ok
+      ? { text: `🏷️ Sizning chegarangiz: ${limitText(limit)}`, over: false }
+      : { text: `⚠️ ${check.percent}% - chegaradan oshdi (${limitText(limit)}): to'lovda rahbar tasdiqlaydi`, over: true };
+  }, [discountLimits, currentUser, ownerId, totals.manualDiscount, totals.subTotal, totals.serviceFeeAmount]);
 
   // Promo-kodni qo'llash: qo'lda chegirma bilan birga ishlamaydi (bitta chekka bitta chegirma)
   const handleApplyPromo = () => {
@@ -825,7 +846,12 @@ export default function CashierMode({
       if (!ok) return;
     }
 
-    const executeCloseOrder = () => {
+    // Chegirma chegarasi (rol bo'yicha): oshsa chegarasi yetadigan rahbar (yoki Ega) tasdiqlaydi
+    const discountBase = totals.subTotal + totals.serviceFeeAmount;
+    const limitCheck = checkDiscount(currentUser, ownerId, discountLimits, totals.manualDiscount, discountBase);
+
+    const executeCloseOrder = (approver) => {
+      const limitApprover = !limitCheck.ok && approver ? approver : null;
       const closeTimeStr = new Date().toLocaleString();
       const nextStatus = paymentMethod === PAYMENT_METHOD.DEBT ? ORDER_STATUS.DEBT : ORDER_STATUS.PAID;
 
@@ -897,6 +923,11 @@ export default function CashierMode({
         discountAmount: totals.discountAmount,
         discount: totals.discountAmount,
         manualDiscount: totals.manualDiscount,
+        // Kim bergan va (chegaradan oshsa) kim tasdiqlagan: server shu bo'yicha chegarani tekshiradi (security.sql)
+        discountBy: totals.manualDiscount > 0 ? discountByRecord(currentUser) : null,
+        discountApprovedBy: totals.manualDiscount > 0 && limitApprover
+          ? { id: String(limitApprover.id), name: String(limitApprover.name || '') }
+          : null,
         ...(totals.appliedPromo ? { promo: orderPromoRecord(totals.appliedPromo, totals.promoDiscount) } : {}),
         usedBonus: totals.usedBonusAmount,
         earnedBonus: totals.earnedCashback,
@@ -972,6 +1003,7 @@ export default function CashierMode({
           finalCustomerName ? `👤 <b>Mijoz:</b> ${escapeHtml(finalCustomerName)}` : null,
           totals.promoDiscount > 0 ? `🎟 <b>${totals.appliedPromo?.kind === 'coupon' ? 'Kupon' : 'Promo-kod'} ${escapeHtml(totals.promoCode)}:</b> -${totals.promoDiscount.toLocaleString()} s` : null,
           totals.manualDiscount > 0 ? `🏷 <b>Chegirma:</b> -${totals.manualDiscount.toLocaleString()} s` : null,
+          limitApprover ? `✅ <b>Chegaradan oshgan chegirmani tasdiqladi:</b> ${escapeHtml(limitApprover.name || 'Rahbar')}` : null,
           totals.usedBonusAmount > 0 ? `🎁 <b>Ishlatilgan bonus:</b> -${totals.usedBonusAmount.toLocaleString()} s` : null,
           totals.earnedCashback > 0 ? `✨ <b>Yangi Cashback:</b> +${totals.earnedCashback.toLocaleString()} s` : null,
           `💰 <b>JAMI TO'LOV:</b> <b>${totals.finalTotal.toLocaleString()} so'm</b> (${escapeHtml(paymentMethod)})`
@@ -1023,6 +1055,14 @@ export default function CashierMode({
           : `${selectedOrder.table} uchun katta chegirma (-${totals.manualDiscount.toLocaleString()} s)`
       });
     }
+    if (!limitCheck.ok) {
+      reasons.push({
+        key: 'discountLimit',
+        force: true,
+        text: `${selectedOrder.table}: chegirma -${totals.manualDiscount.toLocaleString()} s (${limitCheck.percent}%) - ` +
+          `${currentUser?.name || 'Kassir'} chegarasi: ${limitText(limitCheck.limit)}`
+      });
+    }
     if (paymentMethod === PAYMENT_METHOD.DEBT) {
       reasons.push({
         key: 'cashierDebt',
@@ -1031,9 +1071,15 @@ export default function CashierMode({
     }
 
     if (reasons.length > 0 && typeof requireAdminOverride === 'function') {
-      requireAdminOverride(reasons, executeCloseOrder);
+      // Chegaradan oshgan chegirmani faqat chegarasi yetadigan rahbar tasdiqlaydi (Ega - har doim)
+      const amount = totals.manualDiscount;
+      requireAdminOverride(reasons, executeCloseOrder, undefined, limitCheck.ok ? undefined : {
+        approverFilter: (u) => withinLimit(discountLimitFor(u, ownerId, discountLimits), amount, discountBase)
+      });
+    } else if (!limitCheck.ok) {
+      notify(`⛔️ Chegirma chegaradan oshdi (${limitText(limitCheck.limit)}): rahbar tasdig'i kerak.`, 'error');
     } else {
-      executeCloseOrder();
+      executeCloseOrder(null);
     }
   };
 
@@ -1415,6 +1461,7 @@ export default function CashierMode({
                 amount: totals.promoDiscount
               } : null}
               hasPromos={promoList(promos).some(p => p.active !== false)}
+              discountLimitInfo={discountLimitInfo}
               discountValue={discountValue}
               setDiscountValue={setDiscountValue}
               paymentMethod={paymentMethod}

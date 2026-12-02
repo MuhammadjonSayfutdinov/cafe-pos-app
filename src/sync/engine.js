@@ -29,6 +29,7 @@ import {
   OUTBOX_KEY, DEVICE_ID_KEY, INIT_IDENTITY_KEY, LAST_SERVER_TS_KEY, LAST_FULL_SYNC_KEY
 } from './config';
 import { withTimeout } from './timeouts';
+import { pingTelegramOutbox } from './tgOutbox';
 import { isAuthRequiredError } from './types';
 import { ancestorsOf, commonAncestor, mergeOrder3, relationOf, revOf, sameContent, stampRev } from './mergeOrder';
 import { newId } from '../utils/ids';
@@ -618,6 +619,8 @@ export function applyDeviceState(state) {
     if (started) enterDeviceState();
     return;
   }
+  // Serverda yuborilmagan Telegram xabarlari (smena kodi, Egaga xavfli hodisa): Edge Function'ni turtamiz
+  if (Number(state.tg_outbox) > 0) pingTelegramOutbox();
   if (!started) return; // ishga tushish (initialSync) o'zi o'chiradi va yuklaydi
   purgeHidden(new Set(hidden));
   loadIncomplete();

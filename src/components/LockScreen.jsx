@@ -5,6 +5,8 @@ import { APP_BUILD, APP_BUILD_TIME } from '../pwa/update';
 import { pinLengthOf } from '../utils/pinHash';
 import { verifyStaffPin } from '../sync/staffAuth';
 import TwoFactorCodeModal from './TwoFactorCodeModal';
+import LoginStepModal from './LoginStepModal';
+import { notify } from '../utils/notify';
 
 // Qurilmadagi dastur versiyasi: telefon va kompyuter bir xil versiyadami, solishtirish uchun
 const formatBuildTime = (iso) => {
@@ -37,6 +39,8 @@ export default function LockScreen({
   // { user, pin, checkCode } - checkCode bo'lsa kod serverda tekshiriladi (shu qurilmada sir yo'q)
   const [twoFactorState, setTwoFactorState] = useState(null);
   const twoFactorUser = twoFactorState?.user || null;
+  // Keyingi bosqich (passkey yoki Telegram kodi, src/components/LoginStepModal.jsx): { user, auth, step | localPasskeys }
+  const [loginStep, setLoginStep] = useState(null);
   // Server tekshiruvi kutilmoqda (internet sekin bo'lsa)
   const [checking, setChecking] = useState(false);
   
@@ -172,14 +176,17 @@ export default function LockScreen({
       const auth = { pin: enteredPin, group, serverVerified: result.source === 'server' };
       if (result.needCode) {
         // PIN yolg'iz yetmaydi: telefondagi kod ham so'raladi (src/utils/twoFactor.ts)
-        setTwoFactorState({ user: result.user, auth, checkCode: result.checkCode });
+        setTwoFactorState({ user: result.user, auth, checkCode: result.checkCode, localPasskeys: result.localPasskeys, telegramDeferred: result.telegramDeferred });
         setPin('');
         return;
       }
-      if (typeof onLogin === 'function') {
-        onLogin(result.user, auth);
+      if (result.step || result.localPasskeys) {
+        // Passkey (admin) yoki smena boshida Telegram kodi (xodim)
+        setLoginStep({ user: result.user, auth, step: result.step || null, localPasskeys: result.localPasskeys || null, telegramDeferred: result.telegramDeferred });
+        setPin('');
+        return;
       }
-      handleClosePinModal();
+      completeLogin(result.user, auth, result.telegramDeferred);
       return;
     }
 
@@ -202,19 +209,38 @@ export default function LockScreen({
     }, 400);
   };
 
-  const handleTwoFactorVerified = (verifiedUser, codeInfo) => {
-    const auth = twoFactorState?.auth || {};
-    setTwoFactorState(null);
+  const completeLogin = (user, auth, telegramDeferred) => {
+    if (telegramDeferred) {
+      notify("📴 Internet yo'q: smena kodi (Telegram) internet qaytganda so'raladi.", 'warning');
+    }
     if (typeof onLogin === 'function') {
-      onLogin(verifiedUser, {
-        ...auth,
-        code: codeInfo?.code || null,
-        codeKind: codeInfo?.kind || 'totp',
-        // Kod serverda tekshirilgan bo'lsa, server kirishni o'zi yozdi
-        serverVerified: Boolean(auth.serverVerified || twoFactorState?.checkCode)
-      });
+      onLogin(user, auth);
     }
     handleClosePinModal();
+  };
+
+  const handleTwoFactorVerified = (verifiedUser, codeInfo) => {
+    const state = twoFactorState || {};
+    const auth = {
+      ...(state.auth || {}),
+      code: codeInfo?.code || null,
+      codeKind: codeInfo?.kind || 'totp',
+      // Kod serverda tekshirilgan bo'lsa, server kirishni o'zi yozdi
+      serverVerified: Boolean(state.auth?.serverVerified || state.checkCode)
+    };
+    setTwoFactorState(null);
+    if (codeInfo?.step || state.localPasskeys) {
+      setLoginStep({ user: verifiedUser, auth, step: codeInfo?.step || null, localPasskeys: state.localPasskeys || null, telegramDeferred: state.telegramDeferred });
+      return;
+    }
+    completeLogin(verifiedUser, auth, state.telegramDeferred);
+  };
+
+  const handleStepDone = ({ serverVerified }) => {
+    const state = loginStep;
+    setLoginStep(null);
+    if (!state) return;
+    completeLogin(state.user, { ...state.auth, serverVerified: Boolean(serverVerified || state.auth?.serverVerified) }, !serverVerified && state.telegramDeferred);
   };
 
   // ==========================================
@@ -440,6 +466,16 @@ export default function LockScreen({
           onVerified={handleTwoFactorVerified}
           onCancel={() => setTwoFactorState(null)}
           onAudit={onAudit}
+        />
+      )}
+
+      {loginStep && (
+        <LoginStepModal
+          step={loginStep.step}
+          localPasskeys={loginStep.localPasskeys}
+          userName={loginStep.user?.name}
+          onDone={handleStepDone}
+          onCancel={() => setLoginStep(null)}
         />
       )}
 

@@ -93,7 +93,8 @@ export default function CustomerBotSection() {
           <li>🔐 Bot faqat raqam egasining o'zi yuborgan raqamini qabul qiladi. Bot tokeni faqat serverda (Supabase
             Edge Function siri), bu dasturga va qurilmalarga yozilmaydi.</li>
           <li>✅ Ofitsiant QR-buyurtmada "Tasdiqlangan mijoz" belgisini ko'radi (ism va yashirin raqam: +998 90 *** ** 67).</li>
-          <li>⚠️ Mijozlar uchun ALOHIDA bot oching: xodimlar xabari boradigan bot bilan aralashtirmang.</li>
+          <li>⚠️ Mijozlar uchun ALOHIDA bot oching: "Telegram xabarnomasi" (jonli jurnal) boti bilan aralashtirmang. Shu bot
+            xodimlarga smena kodini va Egaga xavfli hodisa xabarini ham yuboradi ("🔐 Xodimlar kirishi").</li>
         </ul>
       </div>
 

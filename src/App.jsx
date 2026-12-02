@@ -15,6 +15,7 @@ import CourierMode from './components/CourierMode';
 import AdminPanel from './components/AdminPanel';
 import WarehouseMode from './components/WarehouseMode';
 import ManagerOverrideModal from './components/ManagerOverrideModal';
+import LoginStepModal from './components/LoginStepModal';
 import StatsMode from './components/StatsMode';
 import PrintReceiptModal from './components/PrintReceiptModal';
 import CustomerMode from './components/CustomerMode';
@@ -234,16 +235,20 @@ export default function App() {
   // Rahbar (admin) tasdig'i. ruleKey - qaysi amal (src/utils/pinRules.ts): shu amal uchun PIN himoyasi
   // o'chiq bo'lsa so'ralmaydi. Bir amalda bir nechta sabab bo'lsa (chegirma + qarz) birinchi argument
   // [{ key, text }] ro'yxati. Tasdiqlash huquqi bor admin (va Ega) o'zi bajarganda PIN so'ralmaydi.
-  const requireAdminOverride = (actionName, onSuccessCallback, ruleKey) => {
+  // options.approverFilter(user) - kim tasdiqlay oladi (masalan, chegirma chegarasi yetadigan rahbar). Sababda
+  // force: true bo'lsa PIN himoyasi qoidasidan qat'i nazar so'raladi (chegirma chegarasi - src/utils/discountLimits.ts).
+  // Tasdiqlagan xodim callback ga beriladi (o'zi bajargan admin - sessionUser).
+  const requireAdminOverride = (actionName, onSuccessCallback, ruleKey, options = {}) => {
     const isFnFirst = typeof actionName === 'function';
     const callback = isFnFirst ? actionName : onSuccessCallback;
-    const run = () => {
-      if (typeof callback === 'function') callback();
+    const run = (approver) => {
+      if (typeof callback === 'function') callback(approver || null);
     };
+    const approverFilter = typeof options?.approverFilter === 'function' ? options.approverFilter : null;
     const reasons = Array.isArray(actionName)
-      ? actionName.filter(r => r && r.text).map(r => ({ key: r.key, text: String(r.text) }))
+      ? actionName.filter(r => r && r.text).map(r => ({ key: r.key, text: String(r.text), force: r.force === true }))
       : [{ key: ruleKey, text: isFnFirst ? 'Tasdiqlangan amal' : String(actionName || 'Tasdiqlangan amal') }];
-    const active = reasons.filter(r => isPinRuleOn(pinRules, r.key));
+    const active = reasons.filter(r => r.force || isPinRuleOn(pinRules, r.key));
 
     if (active.length === 0) {
       // Avval umumiy tugma bilan himoyalangan amal: jurnalda qoladi (yangi amallar o'z yozuvini qiladi)
@@ -254,14 +259,15 @@ export default function App() {
     }
 
     const label = active.map(r => r.text).join(' • ');
-    if (canApproveOverride(sessionUser, ownerId)) {
+    if (canApproveOverride(sessionUser, ownerId) && (!approverFilter || approverFilter(sessionUser))) {
       addAuditLog("Admin Ruxsati Avtomat", label);
-      run();
+      run(sessionUser);
       return;
     }
 
     setOverrideRequest({
       actionName: label,
+      approverFilter,
       onSuccess: (adminUser) => {
         addAuditLog(
           "Admin Ruxsat Berdi",
@@ -269,7 +275,7 @@ export default function App() {
           adminUser
         );
         setOverrideRequest(null);
-        run();
+        run(adminUser);
       }
     });
   };
@@ -318,13 +324,24 @@ export default function App() {
   // Serverda PIN boshqa (boshqa qurilmada o'zgartirilgan): shu qurilmadagi eski PIN bilan ishlanmasin
   const currentUserRef = useRef(currentUser);
   currentUserRef.current = currentUser;
-  const handleServerLoginResult = useCallback((result, userId) => {
+  // Internetsiz kirgan xodimdan internet qaytgach smena kodi (Telegram) yoki passkey so'raladi: { step, userName }
+  const [serverStep, setServerStep] = useState(null);
+  const handleServerLoginResult = useCallback((outcome, userId) => {
+    const result = outcome?.result;
+    const active = currentUserRef.current;
+    const isActive = Boolean(active) && String(active.id) === String(userId);
     if (result === 'wrong') {
-      const active = currentUserRef.current;
-      if (!active || String(active.id) !== String(userId)) return;
+      if (!isActive) return;
       notify("⛔️ PIN-kodingiz boshqa qurilmada o'zgartirilgan: yangi PIN bilan qayta kiring.", 'error');
       setCurrentUser(null);
       setView('login');
+    } else if (result === 'denied') {
+      if (!isActive) return;
+      notify(outcome.message || "⛔️ Server kirishni rad etdi: qayta kiring.", 'error');
+      setCurrentUser(null);
+      setView('login');
+    } else if (result === 'step' && outcome.step) {
+      if (isActive) setServerStep({ step: outcome.step, userName: active.name });
     } else if (result === 'code') {
       notify("🔐 Server ikki bosqichli kodni qabul qilmadi: to'liq ma'lumot uchun chiqib, qayta kiring.", 'warning');
     }
@@ -332,7 +349,7 @@ export default function App() {
 
   // Internet qaytgach serverga bildirilgan kirish natijasi (src/sync/staffAuth.ts)
   useEffect(() => {
-    onDeferredServerLogin((result, args) => handleServerLoginResult(result, args.userId));
+    onDeferredServerLogin((outcome, args) => handleServerLoginResult(outcome, args.userId));
     return () => onDeferredServerLogin(null);
   }, [handleServerLoginResult]);
 
@@ -353,7 +370,7 @@ export default function App() {
         group: auth.group ?? null,
         code: auth.code || null,
         codeKind: auth.codeKind || 'totp'
-      }).then(result => handleServerLoginResult(result, user.id)).catch(() => {});
+      }).then(outcome => handleServerLoginResult(outcome, user.id)).catch(() => {});
     }
   };
 
@@ -941,6 +958,7 @@ export default function App() {
             setReceiptToPrint={setReceiptToPrint}
             requireAdminOverride={requireAdminOverride}
             addAuditLog={addAuditLog}
+            ownerId={ownerId}
           />
         )}
 
@@ -1058,6 +1076,22 @@ export default function App() {
       </SidebarLayout>
 
       {/* --- GLOBAL MODALLAR --- */}
+      {serverStep && view === 'app' && (
+        <LoginStepModal
+          step={serverStep.step}
+          userName={serverStep.userName}
+          title={serverStep.step.kind === 'telegram' ? '✈️ Internet qaytdi: smena kodi' : '🔑 Internet qaytdi: passkey'}
+          onDone={() => {
+            setServerStep(null);
+            notify('✅ Tasdiqlandi: server sizni tanidi');
+          }}
+          onCancel={() => {
+            setServerStep(null);
+            notify("⛔️ Tasdiqlanmadi: tizimdan chiqdingiz. Qayta kiring.", 'error');
+            handleLogout();
+          }}
+        />
+      )}
       {overrideRequest && (
         <ManagerOverrideModal
           request={overrideRequest}
@@ -1065,7 +1099,9 @@ export default function App() {
           users={users}
           approvers={overrideRequest.ownerOnly
             ? (Array.isArray(users) ? users : []).filter(u => u && userIdOf(u) === ownerId)
-            : approverUsers}
+            : overrideRequest.approverFilter
+              ? approverUsers.filter(u => overrideRequest.approverFilter(u))
+              : approverUsers}
           ownerOnly={Boolean(overrideRequest.ownerOnly)}
           onSuccess={overrideRequest.onSuccess}
           onCancel={() => setOverrideRequest(null)}

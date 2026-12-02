@@ -7,6 +7,8 @@ import {
 } from '../shift/shiftReport';
 import { sendTelegramLines } from '../utils/telegramNotifier';
 import { collectLosses, lossTelegramLines, summarizeLosses } from '../utils/lossReport';
+import { collectSuspicious, suspiciousTelegramLines } from '../utils/suspiciousReport';
+import { fetchSecurityEvents } from '../sync/staffAuth';
 import { newId } from '../utils/ids';
 import { notify } from '../utils/notify';
 
@@ -60,6 +62,24 @@ function ReportTable({ shift }) {
         })}
       </tbody>
     </table>
+  );
+}
+
+async function sendShiftSuspiciousReport({ orders, startMs, endMs, cafeName }) {
+  let auditLogs = [];
+  try {
+    auditLogs = JSON.parse(window.localStorage.getItem('pos_audit_logs') || '[]');
+  } catch {
+    auditLogs = [];
+  }
+  const server = await fetchSecurityEvents(startMs || null, endMs).catch(() => ({ ok: false }));
+  const items = collectSuspicious({
+    orders, auditLogs, shifts: [], serverEvents: server.ok ? server.events : null, range: { startMs, endMs }
+  });
+  if (!items.some(i => i.level !== 'info')) return;
+  sendTelegramLines(
+    suspiciousTelegramLines(items, `Smena: ${timeOf(startMs)} — ${timeOf(endMs)}`, cafeName, { serverIncluded: server.ok }),
+    'z_report'
   );
 }
 
@@ -120,6 +140,9 @@ export function CloseShiftModal({ orders, expenses, setOrders, setExpenses, curr
     if (losses.length > 0) {
       sendTelegramLines(lossTelegramLines(summarizeLosses(losses), `Smena: ${timeOf(base.openedAt)} — ${timeOf(closedAt)}`, cafeName), 'z_report');
     }
+    // Shubhali amallar (src/utils/suspiciousReport.ts): server jurnali - huquqi bo'lsa, aks holda cheklar va shu qurilma jurnali.
+    // Kamomad alohida xabar bo'lib boradi (pastda), shuning uchun smenalar qo'shilmaydi
+    sendShiftSuspiciousReport({ orders, startMs: Number(base.openedAt) || 0, endMs: closedAt, cafeName });
     if (typeof addAuditLog === 'function') {
       addAuditLog(
         'Z-hisobot (smena yopildi)',
