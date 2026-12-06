@@ -39,3 +39,92 @@ export function nextCustomerTier(totalSpent: unknown = 0): NextTierInfo | null {
 /** Shu summadan taxminiy keshbek (kassa to'lovda aniq hisoblaydi) */
 export const estimateCashback = (total: unknown, totalSpent: unknown = 0): number =>
   Math.round((Math.max(0, Number(total) || 0) * getCustomerTierInfo(totalSpent).percent) / 100);
+
+// ---------------------------------------------------------------------------------------------
+// Kassada bonus: ishlatish, keshbek va mijoz kartasini yangilash (CashierMode shu funksiyalardan).
+// Tekshiruv: npm run test:bonus (tests/bonus.test.js)
+// ---------------------------------------------------------------------------------------------
+
+/** Musbat chekli son (manfiy, NaN, Infinity - 0) */
+const positive = (x: unknown): number => {
+  const n = Number(x);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+
+/** Yangi bonus kartasi uchun telefon raqamidagi eng kam raqamlar soni (90 123 45 67) */
+export const BONUS_CARD_MIN_DIGITS = 9;
+
+/**
+ * Bazada topilmagan mijozga yangi bonus kartasi ochish mumkinmi: to'liq raqam (kamida 9 ta raqam).
+ * Oldin maydonga istalgan 4 belgi (masalan, "1234" yoki qidiruv uchun yozilgan ism) yozilsa ham yangi mijoz
+ * ochilib, keshbek o'sha "raqamga" yozilardi - keyin uni hech kim topa olmasdi.
+ */
+export const canOpenBonusCard = (phone: unknown): boolean =>
+  String(phone ?? '').replace(/\D/g, '').length >= BONUS_CARD_MIN_DIGITS;
+
+export interface BonusUseInput {
+  /** mijozning bonus balansi (so'm) */
+  balance: unknown;
+  /** promo-kod va chegirmadan keyin to'lanadigan summa (bonusdan oldin) */
+  payable: unknown;
+  /** kassir kiritgan summa */
+  requested: unknown;
+  /** qarzga yozilsa bonus ishlatilmaydi */
+  isDebt?: boolean;
+}
+
+/** Ishlatiladigan bonus: balansdan ham, to'lanadigan summadan ham oshmaydi, butun so'm (pastga) */
+export function bonusToUse({ balance, payable, requested, isDebt = false }: BonusUseInput): { max: number; used: number } {
+  const max = isDebt ? 0 : Math.floor(Math.min(positive(balance), positive(payable)));
+  return { max, used: Math.min(max, Math.floor(positive(requested))) };
+}
+
+export interface CashbackInput {
+  /** mijoz to'laydigan yakuniy summa (bonus ayirilgandan keyin): bonus bilan to'langan qismga keshbek yo'q */
+  total: unknown;
+  /** mijozning shu to'lovgacha jami xaridi (daraja shundan) */
+  totalSpent?: unknown;
+  /** bazada topilgan mijoz yoki yangi karta uchun to'liq raqam (canOpenBonusCard) */
+  hasCustomer: boolean;
+  isDebt?: boolean;
+}
+
+/** Shu chekdan mijozga yoziladigan keshbek (qarzga - yo'q) */
+export function cashbackFor({ total, totalSpent = 0, hasCustomer, isDebt = false }: CashbackInput): { percent: number; amount: number } {
+  const percent = getCustomerTierInfo(totalSpent).percent;
+  const amount = hasCustomer && !isDebt ? estimateCashback(positive(total), totalSpent) : 0;
+  return { percent, amount };
+}
+
+export interface CustomerPayment {
+  /** ishlatilgan bonus */
+  used: unknown;
+  /** yozilgan keshbek */
+  earned: unknown;
+  /** jami xaridga qo'shiladigan summa (qarzga - 0) */
+  paid: unknown;
+  /** oxirgi tashrif (ko'rsatish uchun matn) */
+  at?: string;
+}
+
+export interface CustomerBonusFields {
+  bonusBalance: number;
+  totalSpent: number;
+  visitsCount: number;
+}
+
+/**
+ * To'lovdan keyingi mijoz kartasi. customer - bazadagi ENG SO'NGGI yozuv (updateCustomers(prev => ...) ichida
+ * chaqiring): oldin balans to'lov oynasi ochilgandagi nusxadan yozilardi va shu orada boshqa kassada
+ * ishlatilgan yoki yozilgan bonus yo'qolardi. Balans 0 dan pastga tushmaydi.
+ */
+export function applyPaymentToCustomer<T extends object>(customer: T, { used, earned, paid, at }: CustomerPayment): T & CustomerBonusFields {
+  const c = customer as Record<string, unknown>;
+  return {
+    ...customer,
+    bonusBalance: Math.max(0, Math.round(positive(c.bonusBalance) - positive(used) + positive(earned))),
+    totalSpent: Math.round(positive(c.totalSpent) + positive(paid)),
+    visitsCount: Math.floor(positive(c.visitsCount)) + 1,
+    ...(at !== undefined ? { lastVisit: at } : {})
+  };
+}

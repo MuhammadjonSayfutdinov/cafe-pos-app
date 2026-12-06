@@ -1,5 +1,6 @@
 import React from 'react';
 import { PAYMENT_METHOD } from '../constants/orderStatus';
+import { canOpenBonusCard, BONUS_CARD_MIN_DIGITS } from '../utils/customerTier';
 
 export default function CashierPaymentControls({
   discountType = 'none',
@@ -51,6 +52,8 @@ export default function CashierPaymentControls({
   ];
 
   const availableBonus = Number(matchedCustomer?.bonusBalance || 0);
+  // Yangi bonus kartasi faqat to'liq raqam bilan (src/utils/customerTier.ts -> canOpenBonusCard)
+  const canOpenCard = canOpenBonusCard(customerPhone);
 
   return (
     <div className="w-full lg:w-96 bg-white dark:bg-gray-800 rounded-3xl shadow-xs border border-gray-100 dark:border-gray-700 p-5 flex flex-col justify-between overflow-y-auto space-y-5">
@@ -159,11 +162,11 @@ export default function CashierPaymentControls({
               )}
             </div>
           ) : (
-            /* Agar telefon raqam kiritilgan bo'lsa-yu, bazada topilmasa -> Yangi mijoz sifatida qo'shish */
-            customerPhone.trim().length >= 4 && (
+            /* Agar to'liq telefon raqam kiritilgan bo'lsa-yu, bazada topilmasa -> Yangi mijoz sifatida qo'shish */
+            canOpenCard ? (
               <div className="bg-white/90 dark:bg-gray-800 p-3 rounded-xl border border-amber-200 dark:border-gray-700 space-y-2">
                 <span className="text-[10px] font-black uppercase text-amber-600 dark:text-amber-400 block">
-                  🆕 Yangi mijoz — Avtomatik bonus ochiladi (+5%)
+                  🆕 Yangi mijoz — Avtomatik bonus ochiladi (+{cashbackPercent}%)
                 </span>
                 <input
                   type="text"
@@ -173,11 +176,15 @@ export default function CashierPaymentControls({
                   className="w-full p-2.5 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-900 dark:text-white outline-hidden focus:border-amber-500"
                 />
               </div>
+            ) : customerPhone.trim().length >= 3 && (
+              <p className="text-[11px] font-bold text-amber-700 dark:text-amber-400 px-1" data-testid="bonus-card-hint">
+                Bazada topilmadi. Yangi bonus kartasi uchun to'liq raqamni kiriting ({BONUS_CARD_MIN_DIGITS} ta raqam: 90 123 45 67)
+              </p>
             )
           )}
 
           {/* Ushbu chekdan yig'iladigan yangi Cashback ko'rsatkichi */}
-          {(matchedCustomer || customerPhone.trim().length >= 4) && paymentMethod !== PAYMENT_METHOD.DEBT && earnedCashback > 0 && (
+          {(matchedCustomer || canOpenCard) && paymentMethod !== PAYMENT_METHOD.DEBT && earnedCashback > 0 && (
             <div className="flex justify-between items-center px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs font-black text-emerald-700 dark:text-emerald-300">
               <span>🎁 Shu chekdan yoziladi (+{cashbackPercent}%):</span>
               <span>+{earnedCashback.toLocaleString()} so'm</span>

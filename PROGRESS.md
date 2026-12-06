@@ -1,6 +1,6 @@
 # PROGRESS — cafe-pos-app
 
-Oxirgi yangilanish: 2026-12-02
+Oxirgi yangilanish: 2026-12-06
 Joriy bosqich: **pilot**. 3-bosqich (Supabase) va 4-bosqichning asosiy funksiyalari `tortinchi-bosqich` branch'ida. Sozlash: `SUPABASE.md`.
 
 > Bu fayl Claude uchun yozilgan. Barcha kodni faqat Claude yozadi (Gemini ishlatilmaydi).
@@ -42,6 +42,23 @@ Ixtiyoriy tekshiruv: commit havolasini `.diff` bilan yuborsa, Claude faqat o'zga
 `https://github.com/MuhammadjonSayfutdinov/cafe-pos-app/commit/<hash>.diff`
 
 ## Joriy vazifa
+
+**Pul va ombor hisobi tekshiruvlari (5-bosqich, 2026-12-06):** bajarildi (kod `master` da). Summa, chegirma, bonus va ombor
+hisobi uchun Vitest: `tests/order-totals.test.js` (15 ta, shu jumladan 500 ta tasodifiy chekda "jami = taomlar + xizmat haqi -
+chegirma - bonus"), yangi `tests/bonus.test.js` (15) va `tests/inventory-calc.test.js` (27); `npm run test:money` (yoki
+`test:totals`, `test:bonus`, `test:inventory`), jami 22 to'plam, 281. `inventoryCalc.js` -> `inventoryCalc.ts` (TypeScript).
+Bonus hisobi kassadan `customerTier.ts` ga chiqarildi (`bonusToUse`, `cashbackFor`, `applyPaymentToCustomer`,
+`canOpenBonusCard`), ombordan ayirish - `inventoryCalc.ts` (`orderUsage`, `deductStock`). Tuzatilgan xatolar: B41-B47
+(narx o'zgarsa masalliq noto'g'ri ayirilardi, taom id bo'yicha emas nom bo'yicha topilardi, `rawQty` bo'sh retsept qatori
+ayirilmasdi, kassada tarix/ogohlantirish eski nusxadan, bonus balansi eski nusxadan, 4 belgili "raqam" bilan bonus kartasi,
+manfiy/cheksiz narx). Brauzerda (1440 px) sinaldi: narx 40 000 -> 45 000 bo'lgan ochiq chek to'landi - go'sht to'g'ri
+(0.405 kg), guruch yetmagani "kamomad"; bonus MAX + shu orada boshqa kassa ishlatgan bonus - balans eng so'nggi yozuvdan;
+qisqa raqamda "to'liq raqamni kiriting" maslahati. **Foydalanuvchi qilishi kerak:** hech narsa (SQL o'zgarmadi).
+Topilgan, lekin tuzatilmagan: Statistika tannarxi (`StatsMode` -> `getDishUnitCost`) `inventoryCalc` ni nusxalagan (o'z birlik
+funksiyasi, porsiya narx nisbatidan) - `itemUsage` ga o'tkazish kerak; ombor/menyu ekranlarida birlik funksiyalari 4 joyda
+nusxa (`WarehouseMode`: karobka, `WarehouseStockTab`: quti); oshxona rad etish yozuvida `variantName` yo'q - qaytarishda
+masalliq narx nisbatidan; kassada mijoz oxirgi 4 raqam yoki ism bo'yicha birinchi mos bilan topiladi (kassir ekrandagi
+ismni tekshiradi). Navbatdagi ish: foydalanuvchi tanlaydi (Click/Payme; 3-qadamning qolgani - Telegram'siz mijoz, push xabar).
 
 **Xavfsizlik poydevori qolgani (6-bosqich, 2-qadam, 2026-12-02):** bajarildi (kod `master` da). To'rt qism, server
 `supabase/security.sql` 10-bo'lim (yangi jadvallar: `pos_auth_tickets`, `pos_staff_tg*`, `pos_tg_outbox`,
@@ -211,7 +228,7 @@ kod `master` da, lekin kafeda o'rnatilmagan; foydalanuvchi o'zi "davom ettiramiz
 qilma va eslatma. Davom ettirilganda: kafeda sinash - kassa kompyuterida `MAHALLIY-SERVER.md` bo'yicha
 `npm run hub`, planshetlarni `http://<IP>:8080` orqali ulash, Wi-Fi'ni internetdan uzib buyurtma → oshxona → kassa.
 Keyin pilot natijasiga qarab: Click/Payme, fiskal chek, Vitest, TypeScript'ga o'tishni davom ettirish
-(navbatdagi: `src/sync/engine.js`, `src/utils/dates.js`, `inventoryCalc.js`, keyin komponentlar `.tsx`).
+(navbatdagi: `src/sync/engine.js`, `src/utils/dates.js`, keyin komponentlar `.tsx`; `inventoryCalc` - tayyor).
 Mahalliy server uchun keyingi qadamlar: server o'chsa ham sahifa ochilishi (https yoki o'rnatiladigan ilova),
 serverni avtomatik yangilash. `security.sql` dan keyin server bulutga to'g'ridan-to'g'ri yoza olmaydi va xodim
 yozuvlari PIN xeshisiz keladi: davom ettirilganda `server/upstream-adapters.mjs` ni `pos_push_records/kv` ga o'tkazish,
@@ -239,6 +256,7 @@ Qator raqamlari 2026-10-26 holatiga ko'ra, kod o'zgargach siljiydi.
 | Ega va huquqlar (B34-B40) | Mantiq: `src/utils/adminRights.ts`, `src/utils/pinRules.ts` (tekshiruv: `npm run test:access`). `App.jsx` (`requireAdminOverride`, `requireOwnerConfirm`, `handleChangePinRules`, menyu va ekranlar), `AdminUsersTab.jsx`, `AdminRightsModal.jsx`, `PinRulesPanel.jsx`, `ManagerOverrideModal.jsx`. PIN qoidasi kalitlari: `WaiterMode`, `CashierMode`, `KitchenMode`, `WarehouseStockTab`, `WarehouseHistoryTab`, `AdminSettingsTab` |
 | Xodim kirishi: Telegram kodi, passkey, shubhali amallar, chegirma chegarasi (6-bosqich, 2-qadam qolgani) | SQL: `supabase/security.sql` 10-bo'lim (`pos_auth_next`, `pos_auth_ticket`, `pos_auth_step`, `pos_auth_finish`, `pos_tg_send_code`, `pos_staff_tg_*`, `tg_staff_link`, `tg_outbox_*`, `pos_passkey_*`, `pos_p256_verify`, `pos_rsa_verify`, `pos_sec_event`, `pos_security_report`, `pos_check_order_discount`). Bot: `supabase/functions/telegram-bot/index.ts` (`st_` token, `?flush=1`). Mantiq: `src/sync/staffAuth.ts` (bosqichlar), `src/utils/webauthn.ts`, `staffSecurity.ts`, `discountLimits.ts`, `suspiciousReport.ts`, `src/sync/tgOutbox.ts`, `verifierCache.ts` (passkeys, tgUntil). Ekran: `LoginStepModal.jsx`, `LockScreen.jsx`, `AutoLockControl.jsx`, `DeviceApprovalScreen.jsx`, `App.jsx` (`requireAdminOverride` approverFilter, `serverStep`), `StaffSecurityControls.jsx`, `StaffSecuritySection.jsx`, `AdminUsersTab.jsx`, `CashierMode.jsx` (chegara), `StatsSuspiciousReport.jsx`, `ShiftPanel.jsx`. Sinov: `npm run test:staff`, `scripts/sql-test/staff-auth-test.sql`, `scripts/fake-sync-server.mjs` (`VITE_FAKE_SECURE=1`) |
 | Server xavfsizligi (6-bosqich, 2-qadam) | SQL: `supabase/security.sql` (sinov: `npm run test:sql`, `scripts/sql-test/`). Ilova: `src/sync/engine.js` (8-band: `deviceHello`, `applyDeviceState`, `purgeHidden`, `loadIncomplete`, `holdOps`/`retryHeld`), `src/sync/staffAuth.ts` (`verifyStaffPin`, `ensureServerLogin`, `serverLogout`, qurilmalar), `src/utils/verifierCache.ts`, `supabaseTransport.js` (`pushRecordsSecure`, `fetchSome`). Ekran: `DeviceApprovalScreen.jsx`, `AdminDevicesSection.jsx`, `ServerSessionHint.jsx`, `LockScreen.jsx`, `TwoFactorCodeModal.jsx` (`checkCode`), `ManagerOverrideModal.jsx`, `AutoLockControl.jsx`, `WaiterMode.jsx` (admin PIN), `AdminUsersTab.jsx`. Tekshiruv: `npm run test:security` |
+| Pul va ombor hisobi (5-bosqich, B41-B47) | Summa: `src/utils/orderTotals.ts` (`calcOrderTotals`, `getItemPrice`, `receiptTotals`). Bonus: `src/utils/customerTier.ts` (`bonusToUse`, `cashbackFor`, `applyPaymentToCustomer`, `canOpenBonusCard`). Ombor: `src/utils/inventoryCalc.ts` (`findMenuItem`, `portionFactorOf`, `itemUsage`, `orderUsage`, `deductStock`, `reservedByOpenOrders`, `stockStatus`). Ekran: `CashierMode.jsx` (`totals`, `deductOrderIngredientsFromStock`, `executeCloseOrder` ichida mijoz kartasi), `CashierPaymentControls.jsx` (yangi mijoz), `WaiterMode.jsx` (`reservedStock`, `getStock`). Tekshiruv: `npm run test:money` (`tests/order-totals.test.js`, `bonus.test.js`, `inventory-calc.test.js`) |
 | 7 Oshxona oqimi (B19-B33) | Mantiq: `src/utils/kitchenFlow.ts` (tekshiruv: `npm run test:kitchen`). Ekran: `KitchenMode.jsx`, `KitchenRejectModal.jsx`, `KitchenNoticesPanel.jsx`. Ofitsiant: `WaiterMode.jsx` (`applyToCurrentOrder`, `handleSubmitOrder`, `handleMarkAsDelivered`, `handleConfirmSplit`), `WaiterCart.jsx`, `WaiterTableGrid.jsx`. Kassa: `CashierMode.jsx` (`handlePaymentSubmit`, `handleDeleteOrder`) |
 
 ## Ma'lum xatolar
@@ -285,6 +303,13 @@ Qator raqamlari 2026-10-26 holatiga ko'ra, kod o'zgargach siljiydi.
 | B38 | Xodimga PIN berishda "bu PIN-kod X da bor" deyilardi va urinish cheklanmagan: admin PIN'larni terib, Ega PIN'ini bilib olishi mumkin edi | `AdminUsersTab.jsx` | Ega | [x] |
 | B39 | Audit jurnalini tozalash, zaxiradan tiklash (eski PIN'li fayl bilan adminlarni qaytarish), zavod holati, Telegram sozlamasi (Ega xabarlarini boshqa chatga burish) - istalgan adminda edi | `AdminAuditLogsTab.jsx`, `AdminSettingsTab.jsx` | Ega | [x] |
 | B40 | Ombordan mahsulot o'chirish, chiqim (spisanie), chekni qarzga yozish, oshxonada rad etishni PIN bilan himoyalab bo'lmasdi | `WarehouseStockTab.jsx`, `CashierMode.jsx`, `KitchenMode.jsx` | Ega | [x] |
+| B41 | Admin taom narxini o'zgartirsa, ochiq chekdagi taom masallig'i noto'g'ri ayirilardi: porsiya = sotilgan narx / joriy narx (40 000 -> 45 000 bo'lsa 1 porsiya 0.89 bo'lib ayirilardi). Endi variant nomi bo'yicha (`variantName`) | `inventoryCalc.ts` (`portionFactorOf`) | 5 | [x] |
+| B42 | Chek qatori menyudagi taomga bitta shartda (id YOKI nom) bog'lanardi: id si boshqa, nomi bir xil taom ro'yxatda oldin tursa uning retsepti olinardi; id si ham, nomi ham yo'q yozuvlar bir-biriga "mos" chiqardi | `inventoryCalc.ts` (`findMenuItem`) | 5 | [x] |
+| B43 | Retsept qatorida `rawQty` bo'sh (null, '') bo'lsa miqdor 0 bo'lib, masalliq umuman ayirilmasdi (saqlangan `qty` bor bo'lsa ham) | `inventoryCalc.ts` (`itemUsage`) | 5 | [x] |
+| B44 | Kassada ombordan ayirishda tarix va "kam qoldi" ogohlantirishi eski nusxadan, qoldiq esa eng so'nggi qiymatdan hisoblanardi (farq qilishi mumkin edi); manfiy qoldiqda tarixga "--2" yozilardi | `CashierMode.jsx` (`deductOrderIngredientsFromStock`) -> `inventoryCalc.ts` (`orderUsage`, `deductStock`) | 5 | [x] |
+| B45 | Mijozning bonus balansi to'lov oynasidagi eski nusxadan yozilardi: shu orada boshqa kassada ishlatilgan yoki yozilgan bonus yo'qolardi (ishlatilgan bonus "qaytib kelardi") | `CashierMode.jsx` (`executeCloseOrder`) -> `customerTier.ts` (`applyPaymentToCustomer`) | 5 | [x] |
+| B46 | Telefon maydoniga istalgan 4 belgi ("1234" yoki qidiruv uchun yozilgan ism) yozilsa ham yangi bonus kartasi ochilib, keshbek o'sha "raqamga" yozilardi. Endi kamida 9 ta raqam, kam bo'lsa maslahat chiqadi | `CashierMode.jsx`, `CashierPaymentControls.jsx` -> `customerTier.ts` (`canOpenBonusCard`) | 5 | [x] |
+| B47 | Manfiy narxli qator jami chegirmani manfiy qilardi, cheksiz (Infinity) narx yoki xizmat foizi jami summani NaN qilardi; kasr bonus balansdan oshib ketishi mumkin edi (1234.56 -> 1235) | `orderTotals.ts` (`getItemPrice`, xizmat haqi), `customerTier.ts` (`bonusToUse`) | 5 | [x] |
 
 ## Bosqichlar
 
@@ -327,7 +352,7 @@ Qator raqamlari 2026-10-26 holatiga ko'ra, kod o'zgargach siljiydi.
   kafe ichida almashish, server bulut bilan sinxronlanadi, qurilmalar server paroli bilan ulanadi
 - [ ] Click/Payme integratsiyasi
 - [ ] Onlayn-kassa va fiskal chek talablarini tekshirish (O'zbekiston)
-- [x] Texnologik karta bo'yicha ayirish, qoldiq ogohlantirishi, kamomad yozuvi (`src/utils/inventoryCalc.js`)
+- [x] Texnologik karta bo'yicha ayirish, qoldiq ogohlantirishi, kamomad yozuvi (`src/utils/inventoryCalc.ts`)
 - [x] Kuryer bo'limi: yetkazib berish buyurtmasi (ofitsiant ekranida "🛵 Yangi yetkazish"), kuryer roli va ekrani
   (`CourierMode.jsx`, `DeliveryOrderModal.jsx`, `src/utils/delivery.js`), kassada kuryer ma'lumoti, kunlik hisobot
 - [x] Xodim qo'shishda lavozim nomi qo'lda yoziladi (`user.title`), rollar bitta joyda (`src/constants/roles.js`)
@@ -480,18 +505,19 @@ Ochiq savollar: kiosk qurilmasi (Windows tavsiya), videolardan skrinshot.
 
 ### 5-bosqich. Sifat
 - [x] TypeScript boshlandi: `tsconfig.json` (strict, allowJs), `npm run typecheck`, build avval tekshiradi.
-  `.ts`: `sync/config`, `sync/timeouts`, `utils/ids`, `utils/pinGuard`, `utils/orderTotals`, `utils/pinHash`, `utils/sha256`
+  `.ts`: `sync/config`, `sync/timeouts`, `utils/ids`, `utils/pinGuard`, `utils/orderTotals`, `utils/pinHash`, `utils/sha256`,
+  `utils/inventoryCalc` (2026-12-06)
 - [x] Saytning xavfsizlik sarlavhalari (`vercel.json`: CSP, X-Frame-Options, nosniff, Referrer/Permissions-Policy)
 - [x] `Vitest` o'rnatildi (7-bosqich, 3-qism, 7-qadam)
-- [ ] `Vitest`: summa, chegirma, bonus, ombor hisobi uchun tekshiruvlar. `orderTotals` - tayyor (`tests/order-totals.test.js`,
-  promo-kod bilan, 2026-11-30); qolgani: `inventoryCalc`
+- [x] `Vitest`: summa, chegirma, bonus, ombor hisobi uchun tekshiruvlar (2026-12-06): `tests/order-totals.test.js`,
+  `tests/bonus.test.js`, `tests/inventory-calc.test.js` (`npm run test:money`); topilgan xatolar B41-B47 tuzatildi
 - [ ] Joylashtirish (Vercel/Netlify + backend)
 
 ## Qarorlar
 
 | Masala | Qaror | Holat |
 |--------|-------|-------|
-| Ombor qachon ayiriladi | To'lovda (`CashierMode.deductOrderIngredientsFromStock`). Sabab: ofitsiant buyurtmasi `App.jsx` dan o'tmaydi, kassadagi kod birlik va porsiyani hisoblaydi, bekor qilingan chekni qaytarish shart emas | qabul qilindi |
+| Ombor qachon ayiriladi | To'lovda (`CashierMode.deductOrderIngredientsFromStock`; hisob `inventoryCalc.ts` -> `orderUsage`, `deductStock` - eng so'nggi ombor ro'yxatidan, `updateInventory(prev => ...)` ichida). Sabab: ofitsiant buyurtmasi `App.jsx` dan o'tmaydi, kassadagi kod birlik va porsiyani hisoblaydi, bekor qilingan chekni qaytarish shart emas | qabul qilindi |
 | Taom statusi | Taomda `kitchenDoneQty`; dozakazda oshxona faqat qolgan porsiyani ko'radi | qabul qilindi |
 | Oshxona holati taom darajasida (7-bosqich) | Qatorda `kitchenDoneQty` (oshxona tayyor degan), `servedQty` (mijozga berilgan), `kitchenSentAt`, `kitchenReadyAt`; eski yozuvda yo'q bo'lsa statusdan taxmin qilinadi va birinchi yozishda qotiriladi. Ochiq chek statusi qatorlardan: oshxonada porsiya bor - 'Yangi'/'Tayyorlanmoqda', hammasi tayyor - 'Tayyor', hammasi berilgan - 'Yetkazildi'. Chekni faqat `src/utils/kitchenFlow.ts` funksiyalari bilan va `setOrders(prev => ...)` ichida (eng so'nggi holatdan) o'zgartirish. Oshpazning tanlovi faqat shu qurilmada (`pos_kds_selected`), holat chekka yoziladi | qabul qilindi |
 | Mijoz telefonida taom holati | So'rov qabul qilinganda `pos_qr_requests.lineIds` (so'rov taomlari tartibida chekdagi `cartItemId`). `qr_request_status` faqat shu qatorlarni qaytaradi (boshqa mijoz/ofitsiant taomi ko'rinmaydi): porsiya, tayyor, berilgan va rad etilgan porsiya. Rad etish sababi serverda standart ro'yxatga keltiriladi (oshpazning erkin izohi mijozga chiqmaydi). Qatordagi porsiya kamaygan, lekin rad etilmagan bo'lsa - "bekor qilindi" (ofitsiant olib tashlagan). SQL yangilanmagan yoki eski so'rov - telefon avvalgidek umumiy holatni ko'rsatadi | qabul qilindi |
@@ -540,6 +566,8 @@ Ochiq savollar: kiosk qurilmasi (Windows tavsiya), videolardan skrinshot.
 | Admin passkey (3-bosqich) | WebAuthn, platforma autentifikatori (barmoq izi/yuz/qurilma PIN'i, UV majburiy), ES256 va RS256. Imzo serverda: PL/pgSQL `numeric` bilan P-256 (Yakobi koordinatalari, Shamir usuli) va RSA - pgcrypto ECDSA qilmaydi, Edge Function qo'shilmasin (foydalanuvchiga ortiqcha ish) deb. Sinov - Node imzolari (`staff-auth-vectors.mjs`). Ochiq kalitni qurilma attestationObject (CBOR) dan oladi, server uni authenticatorData ichida borligini tekshiradi (attestatsiya 'none'). Faqat Authenticator yoqilgan admin qo'shadi: passkey qurilmasi yo'qolsa - zaxira kod (Egaga xabar). `login` va `approve` da (har safar), `verify` (rahbar tasdig'i) da emas. Kalit domenga bog'liq (https, IP emas). Internetsiz: ochiq kalitlar qurilma keshida (`cafe_pin_cache`), imzo WebCrypto bilan | qabul qilindi |
 | Shubhali amallar | Server o'zi yozadi (`pos_security_events`, 120 kun, o'zgartirib bo'lmaydi): xato PIN/kod (har biri, hisobotda qurilma bo'yicha yig'iladi), blok, yangi/bloklangan qurilma, kirgan xodimning rad etilgan yozuvi (kirmagan - internetsiz navbat, yozilmaydi), chegirma chegarasi, Ega va xavfsizlik sozlamasi, boshqa xodimga PIN, 2-bosqichni o'chirish, xodim/jurnal/chek o'chirish, passkey, Telegram ulash. 'alert' - darhol Egaga va "Jurnal" huquqli adminga kafe boti orqali (10 daqiqada bir tur bir marta). Hisobot qurilmada: server + cheklar + smenalar + shu qurilma audit jurnali (server ham yozadiganlari takrorlanmaydi); Telegram - "Telegram xabarnomasi" boti (smena yopilganda, Z-hisobotdan keyin, faqat xavfli/e'tibor bo'lsa) | qabul qilindi |
 | Chegirma chegarasi | KV `pos_discount_limits`, faqat Ega (admin o'z chegarasini ko'tara olmasin). Faqat qo'lda chegirma (promo-kodni admin tasdiqlagan), chek summasidan (taomlar + xizmat haqi), foiz va so'm. Ega cheklovsiz, ro'yxatda yo'q rol - chegirma bera olmaydi. Oshsa - `requireAdminOverride` (force, approverFilter: chegarasi yetadigan rahbar). Server chekni rad etmaydi (ish jarayoni, internetsiz navbat), `discountBy`/`discountApprovedBy` bo'yicha tekshirib jurnalga va Egaga yozadi. Sozlama o'chiq - avvalgidek ("katta chegirma" PIN qoidasi alohida qoladi) | qabul qilindi |
+| Ombor: porsiya koeffitsienti (2026-12-06) | Masalliq = retsept x porsiya koeffitsienti x soni. Koeffitsient = chek qatoridagi variant (`variantName`) narxi / taomning birinchi varianti narxi (joriy menyudan), 0.25..2 oralig'ida: admin narxni o'zgartirsa ochiq chek uchun masalliq o'zgarmaydi. Variant topilmasa (eski qator, nomi o'zgargan, qaytarish qatori) - sotilgan narx / joriy asosiy narx (eski usul). Taom avval id, keyin `baseName`, keyin to'liq nom bo'yicha topiladi. Retseptda `rawQty` + `recipeUnit` ustun (ombor birligi o'zgarsa ham to'g'ri), bo'sh bo'lsa `qty`. Manfiy qoldiq 0 deb olinadi, yetmagani - kamomad | qabul qilindi |
+| Bonus (keshbek) kassada (2026-12-06) | Yagona joy `customerTier.ts`. Ishlatish: balansdan va chegirmadan keyingi summadan oshmaydi, butun so'm (pastga), qarzga - yo'q. Keshbek: daraja foizi (5/7/10%) bonusdan keyingi yakuniy summadan, qarzga - yo'q; daraja to'lovgacha bo'lgan jami xariddan. Mijoz kartasi `applyPaymentToCustomer` bilan bazadagi ENG SO'NGGI yozuvga qo'llanadi (balans 0 dan pastga tushmaydi). Yangi karta - faqat kamida 9 ta raqamli telefon bilan (`canOpenBonusCard`); bazadagi mijozni qidirish avvalgidek (oxirgi 4 raqam yoki ism) | qabul qilindi |
 | Autosync / GitDoc | O'chirilgan: ish jarayonida avtomatik commit va push qilib, `git am` ni buzdi | qabul qilindi |
 
 ## Commit jurnali
@@ -585,6 +613,7 @@ Ochiq savollar: kiosk qurilmasi (Windows tavsiya), videolardan skrinshot.
 | 35 | Mijoz ilovasi: bosh sahifa, taom, savat, buyurtma holati, profil va bonus, tarix, stol bron, joylashuv (6-bosqich, 3-qadam, 2-qism) | "6: mijoz ilovasi..." commiti | [x] |
 | 36 | Kiosk: kutish ekrani, til, menyu, savat, to'lov, raqamli chek, 60+15 s, uch uslub, "Kiosklar", "Kassada to'layman" (6-bosqich, 4-qadam) | "6: kiosk..." commiti | [x] |
 | 37 | Xodimga smena boshida Telegram kodi, admin passkey, shubhali amallar hisoboti, chegirma chegarasi rol bo'yicha (6-bosqich, 2-qadam) | "6: xodimga Telegram kodi, admin passkey..." commiti | [x] |
+| 38 | Summa, chegirma, bonus va ombor hisobi tekshiruvlari (Vitest), B41-B47 tuzatildi, `inventoryCalc.ts` (5-bosqich) | "5: summa, chegirma, bonus va ombor hisobi tekshiruvlari..." commiti | [x] |
 
 ## Yangi chatning birinchi xabari
 

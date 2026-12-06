@@ -109,3 +109,85 @@ test("Chek uchun summa: saqlangani ustun, yo'q bo'lsa calcOrderTotals; promo-kod
   const raw = receiptTotals(paidOrder, { finalTotal: 15000, promoDiscount: 4000, promoCode: 'X', discountAmount: 5000 });
   assert.deepEqual([raw.finalTotal, raw.promoDiscount, raw.manualDiscount, raw.promoCode], [15000, 4000, 1000, 'X']);
 });
+
+test("Manfiy yoki son bo'lmagan narx - 0: chegirma manfiy, jami NaN bo'lmaydi", () => {
+  const t = calcOrderTotals({
+    items: [{ price: -5000, quantity: 1 }, { price: 3000, quantity: 1 }],
+    serviceFeePercent: 10,
+    promo: { type: 'sum', value: 1000 }
+  });
+  // Oldin: subTotal -2000, promoDiscount -2200 (manfiy chegirma)
+  assert.deepEqual(
+    [t.subTotal, t.serviceFeeAmount, t.promoDiscount, t.discountAmount, t.total],
+    [3000, 300, 1000, 1000, 2300]
+  );
+  assert.equal(calcOrderTotals({ items: [{ price: Infinity, quantity: 1 }, { price: 1000, quantity: 1 }] }).total, 1000);
+  assert.equal(calcOrderTotals({ items: [{ price: 'abc', quantity: 2 }] }).total, 0);
+  assert.equal(lineTotalOf({ price: -1000, quantity: 2 }), 0);
+});
+
+test("Porsiya soni: matn, nol, manfiy, eski qty; yo'q bo'lsa 1", () => {
+  const sub = (it) => calcOrderTotals({ items: [{ price: 1000, ...it }] }).subTotal;
+  assert.equal(sub({ quantity: '3' }), 3000);
+  assert.equal(sub({ quantity: 0, qty: 5 }), 0); // quantity asosiy
+  assert.equal(sub({ quantity: -2 }), 0);
+  assert.equal(sub({ qty: 2 }), 2000);
+  assert.equal(sub({}), 1000);
+  assert.equal(calcOrderTotals({ items: null }).total, 0);
+  assert.equal(calcOrderTotals().total, 0);
+  assert.equal(calcOrderTotals({ items: [null, undefined, { price: 500, quantity: 1 }] }).total, 500);
+});
+
+test("Xizmat haqi: noto'g'ri qiymat - 0, kasr foiz yaxlitlanadi", () => {
+  const fee = (p) => calcOrderTotals({ items, serviceFeePercent: p, table: '1-Stol' }).serviceFeeAmount;
+  assert.equal(fee(Infinity), 0); // oldin jami NaN bo'lardi
+  assert.equal(fee(NaN), 0);
+  assert.equal(fee(-10), 0);
+  assert.equal(fee('abc'), 0);
+  assert.equal(fee('12.5'), 12375); // 99 000 ning 12.5%
+  assert.equal(fee(7), 6930);
+});
+
+test("Promo-kod qat'iy summasi taomlardan katta: yetkazish narxi baribir to'lanadi", () => {
+  const withFee = [...items, { name: 'Yetkazish', price: 15000, quantity: 1, isDeliveryFee: true }];
+  const t = calcOrderTotals({ items: withFee, table: 'Yetkazish #2', promo: { type: 'sum', value: 500000 } });
+  assert.deepEqual([t.promoDiscount, t.total], [99000, 15000]);
+});
+
+test("Tasodifiy 500 chek: jami = taomlar + xizmat haqi - chegirma - bonus, hammasi butun va manfiy emas", () => {
+  // Takrorlanadigan tasodifiy sonlar (har safar bir xil): xato chiqsa qayta tekshirish oson
+  let seed = 20261206;
+  const rnd = (n) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed % n;
+  };
+  const tables = ['1-Stol', 'Olib ketish', 'Yetkazish #1', 'VIP'];
+  for (let i = 0; i < 500; i += 1) {
+    const list = Array.from({ length: 1 + rnd(5) }, () => ({
+      price: rnd(10) === 0 ? 0 : 500 * (1 + rnd(120)),
+      quantity: rnd(8) === 0 ? 0.5 : 1 + rnd(4),
+      ...(rnd(6) === 0 ? { isDeliveryFee: true } : {})
+    }));
+    const promo = [null, { type: 'percent', value: rnd(101), maxDiscount: rnd(3) * 10000 }, { type: 'sum', value: rnd(80000) }][rnd(3)];
+    const t = calcOrderTotals({
+      items: list,
+      serviceFeePercent: [0, 5, 10, 12.5][rnd(4)],
+      table: tables[rnd(4)],
+      promo,
+      ...(rnd(2) ? { discountPercent: rnd(60) } : { discountAmount: rnd(50000) }),
+      usedBonus: rnd(3) ? rnd(60000) : 0
+    });
+    const parts = [t.subTotal, t.goodsTotal, t.serviceFeeAmount, t.promoDiscount, t.manualDiscount, t.discountAmount, t.usedBonus, t.total];
+    parts.forEach(v => assert.ok(Number.isInteger(v) && v >= 0, `chek ${i}: ${parts.join(', ')}`));
+    assert.equal(t.total, t.subTotal + t.serviceFeeAmount - t.discountAmount - t.usedBonus, `chek ${i}`);
+    assert.equal(t.discountAmount, t.promoDiscount + t.manualDiscount);
+    assert.ok(t.goodsTotal <= t.subTotal && t.promoDiscount <= t.goodsTotal, `chek ${i}`);
+  }
+});
+
+test("Chek uchun summa: faqat eski maydon nomlari bo'lgan chek", async () => {
+  const { receiptTotals } = await import('../src/utils/orderTotals');
+  const old = { table: '2-Stol', items: [{ price: 10000, qty: 2 }], subtotal: 20000, serviceFeePercent: 10, discount: 1000, finalTotal: 21000 };
+  const r = receiptTotals(old);
+  assert.deepEqual([r.subTotal, r.serviceFeePercent, r.serviceFeeAmount, r.discountAmount, r.finalTotal], [20000, 10, 2000, 1000, 21000]);
+});

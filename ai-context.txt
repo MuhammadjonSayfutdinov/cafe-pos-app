@@ -1,4 +1,4 @@
-# CAFE POS APP — AI KONTEKST (yangilangan: 2026-12-02)
+# CAFE POS APP — AI KONTEKST (yangilangan: 2026-12-06)
 
 Bu fayl AI agentlar (Gemini, Claude, Cline va boshqalar) uchun loyihaning yagona
 haqiqat manbai. Har bir vazifadan oldin shu faylni va PROGRESS.md ni o'qing.
@@ -39,9 +39,15 @@ haqiqatan ishlaydi (PROGRESS.md, 3-bosqich).
    reduce qilmang): yagona hisob src/utils/orderTotals.ts -> calcOrderTotals
    (taomlar -> xizmat haqi -> promo-kod -> qo'lda chegirma (so'm yoki discountPercent) ->
    bonus). Chek (pechat) uchun: receiptTotals (saqlangan summa ustun). Qator: lineTotalOf.
+   Bonus (kassa): src/utils/customerTier.ts -> bonusToUse (qancha ishlatish mumkin), cashbackFor (keshbek),
+   applyPaymentToCustomer (mijoz kartasi - updateCustomers(prev => ...) ichida, ENG SO'NGGI yozuvga),
+   canOpenBonusCard (yangi karta faqat 9+ raqamli telefon bilan). Kassada bonusni qo'lda hisoblamang.
 9. Omborni (xomashyo) ayirish faqat BITTA joyda bo'ladi. Qaysi joyda
    ekanligi PROGRESS.md dagi "Qarorlar" bo'limida yozilgan. Boshqa joyda
-   qayta ayirmang.
+   qayta ayirmang. Hisob - src/utils/inventoryCalc.ts: itemUsage (bitta qator), orderUsage (butun chek),
+   deductStock (ayirish va kamomad - updateInventory(prev => ...) ichida), reservedByOpenOrders va stockStatus
+   (ofitsiant menyusida qolgan porsiya). Porsiya koeffitsienti - variant nomi bo'yicha (portionFactorOf), narx
+   o'zgarsa ham masalliq o'zgarmaydi. Retsept/birlik hisobini komponentda qayta yozmang.
 10. Himoya: massivni .map/.filter/.reduce qilishdan oldin
     Array.isArray(x) ? x : [], sonlarni Number(x || 0) bilan oling,
     obyektni to'g'ridan-to'g'ri JSX ichida chiqarmang (React Error #31).
@@ -169,6 +175,8 @@ haqiqatan ishlaydi (PROGRESS.md, 3-bosqich).
 12i. Tekshiruvlar: Vitest (vitest.config.js), fayllar tests/*.test.js, mantiq modullarini import qiladi
     (src/utils, src/sync, src/qr; brauzer kerak emas). Yangi util/mantiq yozsangiz tekshiruv qo'shing.
     Ishga tushirish: npm test (hammasi), npm run test:watch, npm run test:kitchen va h.k.
+    Pul va ombor: npm run test:money (order-totals, bonus, inventory-calc) - summa, chegirma, bonus yoki
+    ombor hisobini o'zgartirsangiz shu tekshiruvlarga holat qo'shing.
 13. Vazifa oxirida qisqa hisobot bering: o'zgargan fayllar, nima qilindi,
     qanday sinab ko'rish kerak.
 
@@ -233,7 +241,8 @@ Mijoz ilovasi (?app=1, supabase/app.sql):
   src/app/appLogic.ts, appSettings.ts, appApi.js   mantiq, admin sozlamasi, API (npm run test:app)
   CustomerAppSection                 Admin -> Sozlamalar: "📲 Mijoz ilovasi" (yoqish, manzil, ish vaqti, havola + QR)
   BookingsPanel                      xodim ekrani tepasida: ilovadan bronlar (tasdiqlash, stol, keldi/kelmadi)
-  utils/bookings.ts, cafeTime.ts, customerTier.ts   bron, kafe vaqti, bonus darajasi
+  utils/bookings.ts, cafeTime.ts, customerTier.ts   bron, kafe vaqti, bonus darajasi va kassadagi bonus hisobi
+                                     (tests/bonus.test.js, npm run test:bonus)
   src/qr/tableKey.js, useQrTableKey.js  stol kaliti (k) va "faqat kafe ichidan" sozlamasi
   QrSecuritySection                  Admin -> Sozlamalar: QR himoyasi (joylashuv, kalitni yangilash)
   WaiterCallsPanel                   mijoz chaqiruvlari (pos_calls) xodim ekranining tepasida
@@ -285,6 +294,8 @@ Oshxona:
 Ombor:
   WarehouseMode (502), WarehouseStockTab (1136), WarehousePrepTab (583),
   WarehouseHistoryTab (413)
+  utils/inventoryCalc.ts      Retsept bo'yicha sarf, porsiya, kassada ayirish (deductStock), band qilingan masalliq;
+                              tests/inventory-calc.test.js (npm run test:inventory)
 
 Statistika:
   StatsMode (2497), StatsOverviewCards (218), StatsPaymentBreakdown (141),

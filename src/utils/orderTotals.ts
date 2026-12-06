@@ -80,8 +80,14 @@ export const getItemQty = (item: OrderItemLike | null | undefined): number => {
   return Number.isFinite(q) && q > 0 ? q : 0;
 };
 
-export const getItemPrice = (item: OrderItemLike | null | undefined): number =>
-  Number(item?.price ?? item?.variants?.[0]?.price ?? 0) || 0;
+/**
+ * Qator narxi. Manfiy yoki son bo'lmagan narx (NaN, Infinity) - 0: oldin manfiy narxli qator jami chegirmani
+ * manfiy qilardi (chekda "-2 200 chegirma"), Infinity esa jami summani NaN qilardi.
+ */
+export const getItemPrice = (item: OrderItemLike | null | undefined): number => {
+  const p = Number(item?.price ?? item?.variants?.[0]?.price ?? 0);
+  return Number.isFinite(p) && p > 0 ? p : 0;
+};
 
 const money = (x: unknown): number => Math.max(0, Math.round(Number(x) || 0));
 
@@ -129,7 +135,8 @@ export function calcOrderTotals({
   });
   const subTotal = Math.round(rawSub);
   const goodsTotal = Math.max(0, Math.round(rawSub - rawFees));
-  const feePct = isNoServiceFeeTable(table) ? 0 : Math.max(0, Number(serviceFeePercent) || 0);
+  const feeRaw = Number(serviceFeePercent);
+  const feePct = isNoServiceFeeTable(table) || !Number.isFinite(feeRaw) ? 0 : Math.max(0, feeRaw);
   const serviceFeeAmount = Math.round((subTotal * feePct) / 100);
   const gross = subTotal + serviceFeeAmount;
 

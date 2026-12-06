@@ -4,7 +4,7 @@ import CashierOrderList from './CashierOrderList';
 import CashierReceipt from './CashierReceipt';
 import CashierPaymentControls from './CashierPaymentControls';
 import { calcOrderTotals } from '../utils/orderTotals';
-import { getCustomerTierInfo } from '../utils/customerTier';
+import { getCustomerTierInfo, bonusToUse, cashbackFor, canOpenBonusCard, applyPaymentToCustomer } from '../utils/customerTier';
 import { callRpc } from '../sync/engine';
 import { PROMOS_KEY, applyPromoCode, checkPromo, orderPromoRecord, promoList, promoSummary } from '../utils/promo';
 import { getOrderType } from '../utils/orderType';
@@ -14,7 +14,7 @@ import { notify, confirmAsync } from '../utils/notify';
 import { newId } from '../utils/ids';
 import ShiftPanel from './ShiftPanel';
 import { getOpenShift } from '../shift/shiftReport';
-import { itemUsage, normalizeUnit } from '../utils/inventoryCalc';
+import { itemUsage, normalizeUnit, orderUsage, deductStock } from '../utils/inventoryCalc';
 import { cancelWholeOrder, isKitchenHeld, keepInKitchenOnPayment, kitchenSummary } from '../utils/kitchenFlow';
 import { applyRefund, refundExpense, restockLinesOf } from '../utils/refunds';
 import CashierRefundsPanel from './CashierRefundsPanel';
@@ -65,7 +65,7 @@ const EXPENSE_CATEGORIES = [
   { id: 'Boshqa', label: '📌 Boshqa xarajatlar', isInkassatsiya: false }
 ];
 
-// O'lchov birliklari va retsept hisobi: src/utils/inventoryCalc.js
+// O'lchov birliklari va retsept hisobi: src/utils/inventoryCalc.ts
 
 // ==========================================
 // 4. ICHKI XAVFSIZ TELEGRAM XABAR YUBORGICH
@@ -336,22 +336,25 @@ export default function CashierMode({
       : {};
     const afterDiscount = calcOrderTotals({ ...input, promo: promoRuleOk, ...manual });
 
-    const customerAvailableBonus = Number(matchedCustomer?.bonusBalance || 0);
-    const maxUsableBonus = paymentMethod === PAYMENT_METHOD.DEBT
-      ? 0
-      : Math.min(customerAvailableBonus, afterDiscount.total);
+    // Bonus va keshbek - src/utils/customerTier.ts (bonusToUse, cashbackFor)
+    const isDebt = paymentMethod === PAYMENT_METHOD.DEBT;
+    const bonus = bonusToUse({
+      balance: matchedCustomer?.bonusBalance,
+      payable: afterDiscount.total,
+      requested: useBonusAmount,
+      isDebt
+    });
 
-    const rawRequestedBonus = Math.max(0, Number(useBonusAmount) || 0);
-    const usedBonusAmount = Math.min(maxUsableBonus, rawRequestedBonus);
-
-    const final = calcOrderTotals({ ...input, promo: promoRuleOk, ...manual, usedBonus: usedBonusAmount });
+    const final = calcOrderTotals({ ...input, promo: promoRuleOk, ...manual, usedBonus: bonus.used });
     const finalTotal = final.total;
 
-    const tierInfo = getCustomerTierInfo(matchedCustomer?.totalSpent || 0);
-    const hasCustomer = Boolean(matchedCustomer || customerPhone.trim().length >= 4);
-    const earnedCashback = (hasCustomer && paymentMethod !== PAYMENT_METHOD.DEBT && finalTotal > 0)
-      ? Math.round((finalTotal * tierInfo.percent) / 100)
-      : 0;
+    // Keshbek: bazada topilgan mijoz yoki yangi karta uchun to'liq raqam kiritilgan bo'lsa
+    const cashback = cashbackFor({
+      total: finalTotal,
+      totalSpent: matchedCustomer?.totalSpent,
+      hasCustomer: Boolean(matchedCustomer || canOpenBonusCard(customerPhone)),
+      isDebt
+    });
 
     return {
       subTotal: final.subTotal,
@@ -363,11 +366,11 @@ export default function CashierMode({
       promoCode: promoRuleOk ? appliedPromo.code : '',
       promoCheck,
       appliedPromo: promoRuleOk ? appliedPromo : null,
-      maxUsableBonus,
+      maxUsableBonus: bonus.max,
       usedBonusAmount: final.usedBonus,
       finalTotal,
-      cashbackPercent: tierInfo.percent,
-      earnedCashback
+      cashbackPercent: cashback.percent,
+      earnedCashback: cashback.amount
     };
   }, [selectedOrder, serviceFee, discountType, discountValue, matchedCustomer, useBonusAmount, paymentMethod, customerPhone,
     appliedPromoId, promos, safeOrders]);
@@ -720,69 +723,49 @@ export default function CashierMode({
   // ==========================================
   // 10. OMBORDAN MASALLIQLARNI AVTOMATIK AYIRISH
   // ==========================================
-  // Ombordan ayirish (yagona joy, B1). Hisob: src/utils/inventoryCalc.js
+  // Ombordan ayirish (yagona joy, B1). Hisob: src/utils/inventoryCalc.ts (orderUsage, deductStock)
   // Masalliq yetmasa qoldiq 0 ga tushadi va "kamomad" yozuvi qoldiriladi (jim yo'qolmaydi).
   const deductOrderIngredientsFromStock = (orderToDeduct) => {
     if (!orderToDeduct || orderToDeduct.inventoryDeducted) return [];
     if (!Array.isArray(orderToDeduct.items) || safeInventory.length === 0) return [];
 
-    const deductions = {};
-    orderToDeduct.items.forEach(cartItem => {
-      if (!cartItem) return;
-      const qty = Number(cartItem.quantity ?? cartItem.qty ?? 1) || 0;
-      itemUsage(cartItem, safeMenu, safeInventory).forEach((amount, id) => {
-        if (!deductions[id]) deductions[id] = { total: 0, dishes: [] };
-        deductions[id].total = Number((deductions[id].total + amount).toFixed(6));
-        deductions[id].dishes.push(`${cartItem.name} (x${qty})`);
-      });
-    });
-    if (Object.keys(deductions).length === 0) return [];
+    const usage = orderUsage(orderToDeduct.items, safeMenu, safeInventory);
+    if (usage.size === 0) return [];
 
     const nowStr = new Date().toLocaleString();
+    // Eng so'nggi saqlangan ombor qiymatidan hisoblaymiz (boshqa qurilma o'zgarishi o'chib ketmasin).
+    // Tarix va ogohlantirish ham shu hisobdan (oldin eski nusxadan hisoblanib, qoldiqdan farq qilishi mumkin edi)
+    let moves = [];
+    updateInventory(prev => {
+      const res = deductStock(Array.isArray(prev) ? prev : safeInventory, usage, { lastUpdated: nowStr });
+      moves = res.moves;
+      return res.inventory;
+    });
+
     const lowStockAlerts = [];
     const newLogs = [];
-
-    safeInventory.forEach(inv => {
-      const d = inv && deductions[String(inv.id)];
-      if (!d) return;
-      const currentQty = Number(inv.quantity ?? inv.qty ?? 0) || 0;
-      const nextQty = Math.max(0, Number((currentQty - d.total).toFixed(6)));
-      const shortage = Number((d.total - currentQty).toFixed(6));
-      const minLim = Number(inv.minLimit ?? 0) || 0;
-      const unit = normalizeUnit(inv.unit || 'kg');
-      const note = `${orderToDeduct.table}: ${d.dishes.join(', ')}`;
-
-      if (nextQty <= minLim || shortage > 0) {
+    moves.forEach(m => {
+      const note = `${orderToDeduct.table}: ${m.dishes.join(', ')}`;
+      if (m.low) {
         lowStockAlerts.push({
-          id: inv.id, name: inv.name, quantity: nextQty, minLimit: minLim, unit: inv.unit,
-          shortage: shortage > 0 ? shortage : 0
+          id: m.id, name: m.name, quantity: m.after, minLimit: m.minLimit, unit: m.unit, shortage: m.shortage
         });
       }
       // Haqiqatda ayirilgan miqdor (yetmagan qism alohida "kamomad" yozuvida)
-      const deducted = Number((currentQty - nextQty).toFixed(6));
       newLogs.push({
-        id: newId('invlog_'), date: nowStr, type: 'Sotuv (Avto)', itemName: inv.name, productName: inv.name,
-        diffAmount: `-${deducted}`, amount: deducted, unit, note, reason: note, user: currentUser?.name || 'Kassir'
+        id: newId('invlog_'), date: nowStr, type: 'Sotuv (Avto)', itemName: m.name, productName: m.name,
+        diffAmount: `-${m.deducted}`, amount: m.deducted, unit: m.unit, note, reason: note, user: currentUser?.name || 'Kassir'
       });
-      if (shortage > 0) {
+      if (m.shortage > 0) {
         newLogs.push({
-          id: newId('invlog_'), date: nowStr, type: 'kamomad', itemName: inv.name, productName: inv.name,
+          id: newId('invlog_'), date: nowStr, type: 'kamomad', itemName: m.name, productName: m.name,
           // Qoldiqni o'zgartirmaydi: faqat yetmagan miqdor qayd etiladi
-          diffAmount: `0 (${shortage} yetmadi)`, amount: shortage, unit,
-          note: `Kamomad: retsept bo'yicha ${d.total} ${unit} kerak edi, omborda ${currentQty} ${unit} bor edi (${note})`,
+          diffAmount: `0 (${m.shortage} yetmadi)`, amount: m.shortage, unit: m.unit,
+          note: `Kamomad: retsept bo'yicha ${m.need} ${m.unit} kerak edi, omborda ${Math.max(0, m.before)} ${m.unit} bor edi (${note})`,
           reason: 'Omborda yetmadi', user: currentUser?.name || 'Kassir'
         });
       }
     });
-
-    // Eng so'nggi saqlangan ombor qiymatidan hisoblaymiz (boshqa qurilma o'zgarishi o'chib ketmasin)
-    updateInventory(prev => (Array.isArray(prev) ? prev : safeInventory).map(inv => {
-      const d = inv && deductions[String(inv.id)];
-      if (!d) return inv;
-      const currentQty = Number(inv.quantity ?? inv.qty ?? 0) || 0;
-      const nextQty = Math.max(0, Number((currentQty - d.total).toFixed(6)));
-      return { ...inv, quantity: nextQty, qty: nextQty, lastUpdated: nowStr };
-    }));
     if (newLogs.length > 0) {
       updateInventoryLogs(prev => [...newLogs, ...(Array.isArray(prev) ? prev : [])]);
     }
@@ -860,39 +843,37 @@ export default function CashierMode({
       let finalCustomerPhone = '';
       let updatedCustomerBalance = 0;
 
+      // Bonus kartasi: src/utils/customerTier.ts -> applyPaymentToCustomer
+      const customerPayment = {
+        used: totals.usedBonusAmount,
+        earned: totals.earnedCashback,
+        paid: paymentMethod === PAYMENT_METHOD.DEBT ? 0 : totals.finalTotal,
+        at: new Date().toLocaleDateString()
+      };
+
       if (matchedCustomer) {
         finalCustomerName = matchedCustomer.name;
         finalCustomerPhone = matchedCustomer.phone;
-        const prevBalance = Number(matchedCustomer.bonusBalance || 0);
-        updatedCustomerBalance = Math.max(0, prevBalance - totals.usedBonusAmount + totals.earnedCashback);
+        updatedCustomerBalance = applyPaymentToCustomer(matchedCustomer, customerPayment).bonusBalance;
 
+        // Balans bazadagi ENG SO'NGGI yozuvdan: shu orada boshqa kassada ishlatilgan/yozilgan bonus yo'qolmaydi
         updateCustomers(prev =>
-          (Array.isArray(prev) ? prev : []).map(c =>
-            c && c.id === matchedCustomer.id
-              ? {
-                  ...c,
-                  bonusBalance: updatedCustomerBalance,
-                  totalSpent: (Number(c.totalSpent) || 0) + (paymentMethod === PAYMENT_METHOD.DEBT ? 0 : totals.finalTotal),
-                  visitsCount: (Number(c.visitsCount) || 0) + 1,
-                  lastVisit: new Date().toLocaleDateString()
-                }
-              : c
-          )
+          (Array.isArray(prev) ? prev : []).map(c => {
+            if (!c || c.id !== matchedCustomer.id) return c;
+            const next = applyPaymentToCustomer(c, customerPayment);
+            updatedCustomerBalance = next.bonusBalance;
+            return next;
+          })
         );
-      } else if (customerPhone.trim().length >= 4) {
+      } else if (canOpenBonusCard(customerPhone)) {
         finalCustomerPhone = customerPhone.trim();
         finalCustomerName = customerName.trim() || `Mijoz (${finalCustomerPhone})`;
-        updatedCustomerBalance = totals.earnedCashback;
 
-        const newCustomerRecord = {
-          id: newId('cust_'),
-          name: finalCustomerName,
-          phone: finalCustomerPhone,
-          bonusBalance: updatedCustomerBalance,
-          totalSpent: paymentMethod === PAYMENT_METHOD.DEBT ? 0 : totals.finalTotal,
-          visitsCount: 1,
-          lastVisit: new Date().toLocaleDateString()
-        };
+        const newCustomerRecord = applyPaymentToCustomer(
+          { id: newId('cust_'), name: finalCustomerName, phone: finalCustomerPhone, bonusBalance: 0, totalSpent: 0, visitsCount: 0 },
+          { ...customerPayment, used: 0 }
+        );
+        updatedCustomerBalance = newCustomerRecord.bonusBalance;
 
         updateCustomers(prev => [newCustomerRecord, ...(Array.isArray(prev) ? prev : [])]);
       }

@@ -99,6 +99,13 @@ Promo-kod va kupon qoidalari hamda chek summasi (calcOrderTotals):
 npm run test:promo
 ```
 
+Pul va ombor hisobi: chek summasi, chegirma, bonus (keshbek, mijoz kartasi) va ombor (retsept bo'yicha ayirish,
+porsiya, kamomad, band qilingan masalliq). Alohida: `npm run test:totals`, `npm run test:bonus`, `npm run test:inventory`:
+
+```bash
+npm run test:money
+```
+
 Server xavfsizligi (PIN keshi, qurilma tasdig'i, rad etilgan o'zgarishlar):
 
 ```bash
@@ -133,7 +140,7 @@ npm run test:staff
 `scripts/sql-test/run.sh` faylining boshidagi izohga qarang.
 
 Barcha tekshiruvlar bittada (oshxona, huquqlar, mijoz ekrani, yo'qotish hisoboti, cheklarni birlashtirish,
-sexlar va KOT, qaytarish, olib ketish, chek summasi, promo-kod, buyurtma turi, qoralamalar, server xavfsizligi,
+sexlar va KOT, qaytarish, olib ketish, chek summasi, bonus, ombor hisobi, promo-kod, buyurtma turi, qoralamalar, server xavfsizligi,
 telefon tasdig'i va Telegram bot, mijoz ilovasi, kiosk, xodim kirishi va shubhali amallar):
 
 ```bash
